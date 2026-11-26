@@ -17,12 +17,12 @@
       --paper: #f6f3ec;
       --card: #fffdf8;
       --ink: #1d1b17;
-      --muted: #6a645a;
+      --muted: #4a453d;
       --rule: #d8d1c3;
       --accent: #8a2b1f;
       --done: #2f6a3e;
       --wip: #9a6a12;
-      --plan: #8a8478;
+      --plan: #6a645a;
       --serif: "Source Serif 4", Georgia, "Times New Roman", serif;
       --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
       color-scheme: light;
@@ -33,12 +33,12 @@
         --paper: #14130f;
         --card: #1c1a15;
         --ink: #ebe5d8;
-        --muted: #a49d8f;
+        --muted: #cbc4b6;
         --rule: #39352c;
         --accent: #d98572;
         --done: #8cc39a;
         --wip: #e2b55e;
-        --plan: #8f897c;
+        --plan: #b0a99b;
         color-scheme: dark;
       }
     }
@@ -47,12 +47,12 @@
       --paper: #14130f;
       --card: #1c1a15;
       --ink: #ebe5d8;
-      --muted: #a49d8f;
+      --muted: #cbc4b6;
       --rule: #39352c;
       --accent: #d98572;
       --done: #8cc39a;
       --wip: #e2b55e;
-      --plan: #8f897c;
+      --plan: #b0a99b;
       color-scheme: dark;
     }
 
@@ -195,7 +195,7 @@
     nav.toc .n {
       font-family: var(--mono);
       color: var(--muted);
-      font-size: 13px;
+      font-size: 14px;
       padding-top: 2px;
     }
 
@@ -249,9 +249,9 @@
     h3 {
       font-variant: small-caps;
       letter-spacing: 0.06em;
-      font-size: 16px;
+      font-size: 18px;
       font-weight: 600;
-      color: var(--muted);
+      color: var(--ink);
       margin: 0 0 6px;
     }
 
@@ -279,6 +279,10 @@
       letter-spacing: 0.06em;
       color: var(--muted);
       font-weight: 600;
+      border-bottom: 1px solid var(--ink);
+    }
+
+    table.obj tr:last-child td {
       border-bottom: 1px solid var(--ink);
     }
 
@@ -379,13 +383,13 @@
 
     .node .line {
       font-family: var(--serif);
-      font-size: 13.5px;
+      font-size: 14px;
       fill: var(--muted);
     }
 
     .node .status {
       font-family: var(--mono);
-      font-size: 10.5px;
+      font-size: 14px;
     }
 
     .st-done {
@@ -418,7 +422,7 @@
     .edge-label {
       font-family: var(--serif);
       font-style: italic;
-      font-size: 13px;
+      font-size: 14px;
       fill: var(--muted);
     }
 
@@ -449,7 +453,7 @@
 
     .ext .line {
       font-family: var(--mono);
-      font-size: 11px;
+      font-size: 14px;
       fill: var(--muted);
     }
 
@@ -509,7 +513,7 @@
     .detail .meta b {
       font-family: var(--mono);
       font-weight: 500;
-      font-size: 12px;
+      font-size: 14px;
       letter-spacing: 0.04em;
     }
 
@@ -596,7 +600,7 @@
     .controls select,
     .knob input {
       font-family: var(--mono);
-      font-size: 13px;
+      font-size: 14px;
       background: var(--card);
       color: var(--ink);
       border: 1px solid var(--rule);
@@ -638,7 +642,7 @@
 
     .grp legend {
       font-family: var(--mono);
-      font-size: 11px;
+      font-size: 14px;
       letter-spacing: 0.16em;
       text-transform: uppercase;
       padding: 0 8px;
@@ -779,7 +783,7 @@
       color: var(--paper);
       width: max-content;
       max-width: 260px;
-      font-size: 13px;
+      font-size: 14px;
       line-height: 1.35;
       padding: 6px 9px;
       border-radius: 3px;
@@ -794,7 +798,7 @@
     /* hover or keyboard focus; a mouse click must not pin it */
     .knob .k {
       font-family: var(--mono);
-      font-size: 11px;
+      font-size: 14px;
       letter-spacing: 0.08em;
       text-transform: uppercase;
     }
@@ -810,7 +814,7 @@
 
     .knob small {
       font-family: var(--mono);
-      font-size: 10px;
+      font-size: 14px;
       color: var(--muted);
     }
 
@@ -850,7 +854,7 @@
     .num em {
       font-family: var(--mono);
       font-style: normal;
-      font-size: 10px;
+      font-size: 14px;
       color: var(--muted);
       min-width: 22px;
     }
@@ -894,12 +898,12 @@
       color: var(--ink);
       font-family: var(--mono);
       font-weight: 500;
-      font-size: 12.5px;
+      font-size: 14px;
     }
 
     .note {
-      font-size: 14px;
-      color: var(--muted);
+      font-size: 16px;
+      color: var(--ink);
       font-style: italic;
       margin: 0 0 10px;
     }
@@ -935,7 +939,7 @@
       color: var(--ink);
       border: 1px solid var(--ink);
       padding: 6px 9px;
-      font-size: 13px;
+      font-size: 14px;
       line-height: 1.45;
       z-index: 10;
       max-width: 300px;
@@ -975,7 +979,7 @@
 
     .viz text {
       fill: var(--muted);
-      font-size: 12px;
+      font-size: 14px;
       font-family: var(--serif);
     }
 
@@ -985,7 +989,7 @@
 
     .viz .axis text {
       font-family: var(--mono);
-      font-size: 11px;
+      font-size: 14px;
     }
 
     .viz .axis path,
@@ -1022,7 +1026,7 @@
 
     .viz .mu text {
       font-style: italic;
-      font-size: 11.5px;
+      font-size: 14px;
     }
 
     .viz .cross {
@@ -1062,7 +1066,7 @@
 
     .viz .lane-label {
       font-family: var(--mono);
-      font-size: 11.5px;
+      font-size: 14px;
       fill: var(--ink);
     }
 
@@ -1092,17 +1096,17 @@
     .viz .nm {
       fill: var(--ink);
       font-weight: 600;
-      font-size: 13px;
+      font-size: 14px;
     }
 
     .viz .val {
       font-family: var(--mono);
-      font-size: 11px;
+      font-size: 14px;
     }
 
     .viz .small {
       font-family: var(--mono);
-      font-size: 10.5px;
+      font-size: 14px;
     }
 
     .viz .sensor path {
@@ -1134,7 +1138,7 @@
     .viz .yb {
       fill: var(--accent);
       font-family: var(--mono);
-      font-size: 11px;
+      font-size: 14px;
     }
 
     .viz .actuator circle {
@@ -1152,7 +1156,7 @@
     .viz .user text {
       fill: var(--ink);
       font-family: var(--mono);
-      font-size: 11px;
+      font-size: 14px;
     }
 
     .viz .g-loc line {
@@ -1170,7 +1174,7 @@
     .viz .lab-a-t {
       fill: var(--accent);
       font-family: var(--mono);
-      font-size: 11px;
+      font-size: 14px;
     }
 
     footer {
@@ -1231,10 +1235,34 @@
 
       .sidenav .n {
         font-family: var(--mono);
-        font-size: 12px;
+        font-size: 14px;
         color: var(--muted);
         padding-top: 2px;
       }
+    }
+
+    /* one size for all control-panel text (knobs, run row, run meta) */
+    .grp legend,
+    .knob .k,
+    .knob small,
+    .num em,
+    .num input,
+    .kd,
+    .controls input,
+    .controls button,
+    .metabox,
+    .metabox * {
+      font-size: 13px;
+    }
+
+    /* small-caps shrinks glyphs ~20%, so labels need a bigger base size */
+    .controls label {
+      font-size: 17px;
+      color: var(--ink);
+    }
+
+    .note code {
+      font-size: 0.9em;
     }
   </style>
 </head>
@@ -1527,9 +1555,6 @@
         <h3>Knobs</h3>
         <p class="note" v-if="!live">Static export: knobs are read-only. Run <code>python server.py</code> locally to
           simulate.</p>
-        <p class="note" v-else>Exploration only: every number in a paper comes from a scripted run (D16). A run writes
-          <code>ui.db</code>, never <code>sim.db</code>.
-        </p>
         <div class="knobs" v-if="knobEdits">
           <fieldset class="grp" v-for="[g, ks] in KNOB_GROUPS" :key="g">
             <legend>{{ g }}</legend>
@@ -2206,7 +2231,7 @@
               ["o3", "Resolve conflicts in shared rooms", "Head B"],
               ["o4", "Act before anyone reaches for a control", "Inference rule"],
               ["o5", "Quantify uncertainty: σ is high for people the model does not know", "Head A"],
-              ["o6", "Explain decisions through attention weights α", "Head B"],
+              ["o6", "Explain decisions through attention weights α", "Head B"]
             ],
             sections: [
               { id: "problem", n: "1", title: "Problem and goal" },
