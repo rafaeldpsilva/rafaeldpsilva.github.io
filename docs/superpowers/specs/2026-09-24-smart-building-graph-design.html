@@ -1,0 +1,426 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Smart Building Preference Graph — Design</title>
+<style>body{font:17px/1.6 Georgia,serif;max-width:46rem;margin:2rem auto;padding:0 1rem;color:#222}
+table{border-collapse:collapse;font-size:14px}td,th{border:1px solid #ccc;padding:.3rem .5rem;vertical-align:top}
+code{font-size:.9em}pre{overflow-x:auto;background:#f5f5f5;padding:.6rem}</style></head>
+<body><p><a href="../../../">← Back to the paper</a></p><h1>Smart Building Preference Graph — Design</h1>
+<p>Date: 2026-09-24 (objectives, evaluation and scope revised 2026-10-26; splits revised 2026-11-30, ADR-0003)
+Status: approved</p>
+<h2>1. Goal</h2>
+<p>Building that keeps every occupant comfortable with the fewest manual
+interventions, and resolves shared-space conflicts fairly and explainably.</p>
+<h3>Objectives (v1)</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Objective</th>
+<th>Mechanism</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>O1</td>
+<td><strong>Learn explicit preference</strong> per user, as regression <code>(mu, sigma)</code> (not classification; <a href="../../adr/0001-preference-as-regression.html">ADR-0001</a>)</td>
+<td>Head A</td>
+</tr>
+<tr>
+<td>O2</td>
+<td><strong>Infer unexpressed preference</strong>: same Head A, evaluated on held-out data</td>
+<td>Head A + splits (§6)</td>
+</tr>
+<tr>
+<td>O3</td>
+<td><strong>Resolve conflicts</strong> in shared spaces</td>
+<td>Head B</td>
+</tr>
+<tr>
+<td>O4</td>
+<td><strong>Act proactively</strong> before a user reaches for a control</td>
+<td>inference rule (§3)</td>
+</tr>
+<tr>
+<td>O5</td>
+<td><strong>Quantify uncertainty</strong>: <code>sigma</code> is the confidence, high for unknown users</td>
+<td>Head A</td>
+</tr>
+<tr>
+<td>O6</td>
+<td><strong>Explain decisions</strong> through attention weights <code>alpha</code></td>
+<td>Head B</td>
+</tr>
+</tbody>
+</table>
+<p>O2 has three variants. All are generalization tests on Head A, not new heads:</p>
+<ul>
+<li><strong>(a) cold-start user</strong>: a new person with no interactions. v1.</li>
+<li><strong>(b) unseen context</strong>: a known user in a new situation (activity, room). v1.</li>
+<li><strong>(c) unseen system</strong>: infer lighting preference from HVAC preference. Extension (§10).</li>
+</ul>
+<h3>Approach</h3>
+<p>v1 is the simplest model that works and is a <strong>frozen baseline</strong>. Every
+extension (§10) is added one at a time and compared against it on the same
+simulator data and the same metric table (§6). Why: <a href="../../adr/0002-frozen-v1-baseline.html">ADR-0002</a>.</p>
+<p>Core idea: a heterogeneous GNN (PyTorch Geometric, <code>HeteroData</code>) with two heads.
+Head A predicts each user's preference; Head B combines co-present users'
+preferences with learned, context-conditioned weights.</p>
+<h3>Data plan</h3>
+<ul>
+<li>Phase 1: Python simulator with hidden ground-truth preferences (recovery is measurable).</li>
+<li>Phase 2: real building (BMS, Home Assistant, physical buttons, camera + VLM).
+  Sites, real-world protocol and metric substitutes:
+  <code>2026-10-26-real-deployment-design.md</code>.</li>
+<li>Rule: simulator and real building emit the <strong>same log format</strong>. The graph
+  builder reads logs only, so no simulator-only information can leak into the schema.</li>
+</ul>
+<h3>Scope v1</h3>
+<ul>
+<li>HVAC setpoint only (one continuous target).</li>
+<li>Lights, blinds: later, as extra heads on the same encoder.</li>
+</ul>
+<h2>2. Graph schema</h2>
+<p>One <code>HeteroData</code> per time window (default 15 min, configurable). Static structure
+repeats in every snapshot; dynamic edges and readings are per window. Long-term
+preference lives in learned user ID embeddings shared across snapshots.</p>
+<h3>Node types</h3>
+<table>
+<thead>
+<tr>
+<th>Node</th>
+<th>One per</th>
+<th>Features</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>user</code></td>
+<td>person</td>
+<td>learned ID embedding + optional profile (role)</td>
+</tr>
+<tr>
+<td><code>space</code></td>
+<td>room/zone</td>
+<td>area, floor, orientation, window ratio; context: hour/weekday (sin/cos), outdoor temp, occupancy count</td>
+</tr>
+<tr>
+<td><code>sensor</code></td>
+<td>scalar sensor</td>
+<td>type one-hot (temp, humidity, CO2, lux, PIR, noise, desk presence), current reading, missing flag</td>
+</tr>
+<tr>
+<td><code>camera</code></td>
+<td>camera + VLM</td>
+<td>v1: structured VLM fields <code>people_count, activity (one-hot), clothing_level, posture, windows_open</code>, missing flag. Later: VLM description embedding (real building only)</td>
+</tr>
+<tr>
+<td><code>device</code></td>
+<td>HVAC unit (later lights, blinds)</td>
+<td>type one-hot, current state (setpoint, mode, on/off)</td>
+</tr>
+<tr>
+<td><code>actuator</code></td>
+<td>control interface instance</td>
+<td>type one-hot <code>{remote, HA, physical_button, ...}</code>, <code>identifies_user</code> flag</td>
+</tr>
+<tr>
+<td><code>activity</code></td>
+<td>ongoing activity <strong>instance</strong> in the window</td>
+<td>type one-hot (meeting, focus, presentation, idle, ...), duration so far</td>
+</tr>
+</tbody>
+</table>
+<p>Design decisions:
+- <strong>No <code>context</code> node.</strong> Time/weather/occupancy are shared by all spaces, so they are
+  space features. A context node would connect to everything and add nothing.
+- <strong>No <code>preference</code> node.</strong> Preference is Head A's output. As a node it would put the
+  answer in the input.
+- <strong>Activity = instance, not category.</strong> "Meeting in Room 1 at 10:00" is its own node,
+  so separate meetings don't blur together in message passing. The shared instance
+  also groups co-attendees for Head B.
+- <strong><code>camera</code> is its own node type</strong>, not a <code>sensor</code> subtype: PyG needs a fixed feature
+  size per node type, and camera features differ from scalar readings.
+- <strong>Presence is uncertain.</strong> In real buildings, who is in which room comes from
+  fused, noisy sources (deployment spec §3). <code>located_in</code> carries a <code>confidence</code>
+  feature, and the GNN learns how far to trust it.
+- <strong>Anonymous occupants.</strong> When a room holds more people than identified users
+  (guest, resident without their phone), each extra person is a <code>user</code> node
+  mapped to the shared "unknown" ID row (§3, cold start). High sigma, so Head B
+  weights them low automatically.</p>
+<h3>Edge types</h3>
+<p>All edges get reverse edges via <code>T.ToUndirected()</code> so information flows both ways.</p>
+<table>
+<thead>
+<tr>
+<th>Edge</th>
+<th>Static/dynamic</th>
+<th>Features</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>space -adjacent_to-&gt; space</code></td>
+<td>static</td>
+<td>shared wall / door / open</td>
+</tr>
+<tr>
+<td><code>sensor -in-&gt; space</code></td>
+<td>static</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>camera -in-&gt; space</code></td>
+<td>static</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>device -installed_in-&gt; space</code></td>
+<td>static</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>actuator -acts_on-&gt; device</code></td>
+<td>static</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>user -located_in-&gt; space</code></td>
+<td>dynamic</td>
+<td>minutes since arrival, clothing_level (when VLM links it to a person), presence <code>confidence</code> in [0, 1]</td>
+</tr>
+<tr>
+<td><code>user -executes-&gt; activity</code></td>
+<td>dynamic</td>
+<td>role (presenter / attendee)</td>
+</tr>
+<tr>
+<td><code>activity -performed_in-&gt; space</code></td>
+<td>dynamic</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>user -interacts_with-&gt; actuator</code></td>
+<td>dynamic, <strong>label only</strong></td>
+<td>new setpoint, delta, attributed flag</td>
+</tr>
+</tbody>
+</table>
+<p>Dropped: <code>user -co_present-&gt; user</code>. Derivable from two <code>located_in</code> edges to the
+same space, and Head B already attends over all users in a space. Re-add only if an
+ablation shows benefit.</p>
+<h3>Activity node source</h3>
+<ul>
+<li>Simulator: from user schedules.</li>
+<li>Real building: calendar entries, created or confirmed by camera VLM <code>activity</code>.</li>
+</ul>
+<h3>Supervision</h3>
+<ul>
+<li><code>interacts_with</code> edges in window <em>t</em> are <strong>removed from the input</strong> and used as labels.</li>
+<li>Head A label: setpoint from <strong>attributed</strong> interactions (HA with known user) for (user, device).</li>
+<li>Head B label: last override value on the device in the window, attributed <strong>or
+  anonymous</strong> (physical button, shared remote). No override means the current state
+  was acceptable (weak signal).</li>
+</ul>
+<h2>3. Model</h2>
+<pre><code>HeteroData snapshot
+  -&gt; Encoder: to_hetero(GNN), 2–3 layers, GATv2Conv(edge_dim=...), add_self_loops=False
+  -&gt; h_user, h_space, h_device, h_activity, h_camera, ...
+  -&gt; Head A (per-user preference)  +  Head B (group setpoint)
+</code></pre>
+<ul>
+<li>GATv2 so edge features enter message passing. Upgrade path: <code>HGTConv</code> if per-type
+  attention matters.</li>
+<li>User input = ID embedding ⊕ profile.</li>
+</ul>
+<h3>Head A — preference</h3>
+<ul>
+<li>Candidates: (user <em>u</em>, device <em>d</em>) where <em>u</em> is <code>located_in</code> the space where <em>d</em> is <code>installed_in</code>.</li>
+<li><code>MLP([h_u, h_d, h_space]) -&gt; (mu, log_sigma)</code>. <code>mu</code> = preferred setpoint, <code>1/sigma</code> = confidence.</li>
+<li>Loss: Gaussian NLL on attributed interactions.</li>
+<li>Why regression <code>(mu, sigma)</code> and not classification: <a href="../../adr/0001-preference-as-regression.html">ADR-0001</a>.</li>
+<li>Cold start (O2a): unknown users map to one shared "unknown" row in the user ID
+  embedding (<code>nn.Embedding(num_users + 1, d)</code>), plus profile features. Expected
+  behavior: they get the population mean with high sigma, so Head B weights them
+  lower automatically. Upgrade path, only if the k-shot curve (§6) is poor:
+  inductive user encoding built from interaction history instead of an ID lookup.</li>
+</ul>
+<h3>Head B — conflict resolution</h3>
+<ul>
+<li>For device <em>d</em>, users <em>U</em> in its space:
+  <code>alpha_u = softmax_u( MLP([h_u, h_activity(u), h_space, 1/sigma_u]) )</code>,
+  <code>setpoint_d = sum_u alpha_u * mu_u</code>.</li>
+<li>Loss: MSE vs override value.</li>
+<li>Single occupant: alpha = 1, Head B = Head A.</li>
+<li>Explanation: alpha weights ("Ana counted 70% because she was presenting").</li>
+<li>Baselines (same mu, sigma, alpha replaced): uniform mean, 1/sigma-weighted mean,
+  min-max discomfort, activity-role priority.</li>
+</ul>
+<h3>Loss</h3>
+<p><code>L = NLL_A + lambda * MSE_B</code>, lambda configurable.</p>
+<p>Training order: Head A alone and Head B alone first (separate baselines), then
+joint training. The comparison is a result in itself.</p>
+<h3>Camera modality (real building)</h3>
+<ul>
+<li>v1: structured VLM fields only (simulator emits same fields with noise).</li>
+<li>Later: add VLM description embedding on <code>camera</code> nodes, trained with
+  <strong>modality dropout</strong> (embedding randomly zeroed) so the model works with and without it.</li>
+</ul>
+<h3>Proactivity (inference only)</h3>
+<p>If <code>|setpoint_d - current_d| &gt; threshold</code>, act. Threshold configurable. Success =
+fewer manual overrides.</p>
+<h2>4. Simulator</h2>
+<p>Plain Python, no EnergyPlus in v1.
+Detailed, versioned requirements (houses + offices, behaviours, activities,
+environment, invariants, SQLite output): <code>2026-11-02-simulator-requirements.md</code>.</p>
+<ul>
+<li>Building: few spaces with adjacency, one HVAC per space, 1–3 interfaces per HVAC,
+  scalar sensors and one camera per space.</li>
+<li>Thermal: first-order per space, <code>dT = (T_out - T)/tau + k*(setpoint - T)</code> plus leak to
+  adjacent spaces. <code>tau</code>, <code>k</code> are calibration knobs (real building won't match defaults).</li>
+<li>Users: hidden <code>mu*_u</code>, per-activity shift, tolerance band, daily schedule
+  (arrival, meetings, focus).</li>
+<li>Preference structure (makes O2a/O2b learnable; every strength is a knob, and
+  0 is the control condition with no structure):</li>
+<li><code>mu*_u = base + w_profile * profile_u + noise</code>, so the profile carries
+    signal for cold start.</li>
+<li>Activity shift = shared component across users + per-user deviation
+    (<code>w_shared</code> knob), so context effects can transfer between users.</li>
+<li>Energy proxy: log <code>sum |k * (setpoint - T)|</code> per space per step. v1 only
+  reports it (§6), it does not optimize it.</li>
+<li>Override: if <code>|T - mu*_u - shift| &gt; tolerance</code>, override with probability <code>p</code>; via HA
+  (attributed) with prob <code>p_HA</code>, else physical button (anonymous). <code>p_HA</code> is a knob
+  to stress-test attribution.</li>
+<li>Camera: emits structured VLM fields derived from true state plus noise.</li>
+<li>Presence: emits <code>located_in</code> with a <code>confidence</code> value, mimicking real fusion.
+  Knob <code>p_presence_error</code>: probability that a user is placed in the wrong room
+  or dropped to anonymous (with low confidence). 0 = perfect presence.</li>
+<li>Output: logs only (see §5).</li>
+</ul>
+<h2>5. Data pipeline</h2>
+<pre><code>sim.py ─┐
+        ├─&gt; logs: static.json + events.parquet ─&gt; build.py ─&gt; HeteroData per window ─&gt; train.py
+BMS/HA ─┘   (real-building adapter, phase 2)
+</code></pre>
+<ul>
+<li><code>static.json</code>: spaces, adjacency, sensors, cameras, devices, actuators.</li>
+<li><code>events.parquet</code>: rows <code>(t, kind, user?, space?, device?, actuator?, value)</code>;
+  kinds: presence, activity, sensor_reading, camera_reading, interaction, device_state.</li>
+<li><code>build_snapshot(logs, t_start, window) -&gt; HeteroData</code>.</li>
+<li>Split by time on <strong>one calendar day for all buildings</strong> (60 days: train
+  0–37, validation 38–44, test 45–59). Never random: random splits leak the
+  future. Model selection uses validation days only (<a href="../../adr/0003-evaluation-splits.html">ADR-0003</a>).</li>
+<li>Entity holdouts go <strong>on top of</strong> the time split, never instead of it:</li>
+<li>household holdout (O2a): 10 of 100 houses, stratified by household kind,
+    fixed seed; their buildings appear in test days only (also the
+    new-building test).</li>
+<li>context holdout (O2b): for a user, named presses in one context
+    (room + time band) are masked from training and validation labels and
+    kept for test.</li>
+<li>secondary (sensitivity only): person holdout with masking; share-of-days
+    time cut. Reported as how much the leak inflates scores.</li>
+<li>Every run stores its split settings with its results.</li>
+</ul>
+<h2>6. Evaluation</h2>
+<table>
+<thead>
+<tr>
+<th>Target</th>
+<th>Metric</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Head A</td>
+<td>MAE(mu, mu*) (simulator), NLL, calibration of sigma</td>
+</tr>
+<tr>
+<td>O2a cold start</td>
+<td>k-shot curve: MAE vs number of interactions (0, 1, 5, 10, 20) on held-out users</td>
+</tr>
+<tr>
+<td>O2b unseen context</td>
+<td>MAE on held-out (user, context) windows</td>
+</tr>
+<tr>
+<td>Head B</td>
+<td>MAE vs override value</td>
+</tr>
+<tr>
+<td>Conflict fairness</td>
+<td><code>max_u |setpoint - mu*_u|</code> (simulator)</td>
+</tr>
+<tr>
+<td>Cumulative fairness</td>
+<td>per-user discomfort summed over time (does one user always lose?)</td>
+</tr>
+<tr>
+<td>Energy</td>
+<td>energy proxy per day (§4)</td>
+</tr>
+<tr>
+<td>Proactivity</td>
+<td>overrides/day in closed-loop sim: model vs no model vs fixed-rule baselines</td>
+</tr>
+<tr>
+<td>Attribution robustness</td>
+<td>Head A/B metrics as <code>p_HA</code> decreases</td>
+</tr>
+<tr>
+<td>Presence robustness</td>
+<td>Head A/B metrics as <code>p_presence_error</code> increases</td>
+</tr>
+<tr>
+<td>Camera</td>
+<td>ablation with/without camera features</td>
+</tr>
+</tbody>
+</table>
+<p>Cumulative fairness and energy are <strong>logged in v1 but not optimized</strong>, so the
+extensions in §10 can be compared against the baseline.</p>
+<p>Protocol (<a href="../../adr/0002-frozen-v1-baseline.html">ADR-0002</a>):
+- Freeze the v1 baseline: config, seeds and dataset version are saved.
+- One extension per comparison, so each gain has a single cause.
+- Every run fills the same metric table above.
+- Simulator knobs (§4) are swept, and results are reported as a function of
+  structure strength, not only at one setting.</p>
+<h2>7. Checks</h2>
+<ul>
+<li>Leakage: <code>interacts_with</code> never in input edges of a snapshot.</li>
+<li>Split leakage (ADR-0003): no held-out house in training or validation; no held-out
+  (user, context) in training or validation labels; no training window on or after
+  the validation start. Fails on primary splits, reports counts on secondary ones.</li>
+<li>Schema: builder output node/edge types and feature dims match §2.</li>
+<li>Recovery sanity: single user, no conflict -&gt; learned mu within ~0.5°C of mu*.</li>
+</ul>
+<h2>8. Files</h2>
+<p>Flat, no package until it hurts: <code>sim.py</code>, <code>build.py</code>, <code>model.py</code>, <code>train.py</code>, <code>test_pipeline.py</code>.</p>
+<h2>9. Privacy / ethics (real building)</h2>
+<p>Camera processing on-edge, descriptors only, no frames stored, no face identification.
+Camera never attributes overrides to people. Needs ethics committee / GDPR sign-off
+before deployment.</p>
+<p>User embeddings and learned preferences are personal data, even when they look
+like meaningless numbers. Carrying them between buildings (§10) needs consent
+and a user-controlled export; carrying interpretable <code>(mu, sigma)</code> is easier to
+justify than carrying raw embeddings.</p>
+<h2>10. Extensions (after v1 baseline)</h2>
+<p>Each extension is compared against the frozen v1 baseline (§6; <a href="../../adr/0002-frozen-v1-baseline.html">ADR-0002</a>). Suggested order:</p>
+<ol>
+<li><strong>Energy-aware decisions</strong>: Head A/B give the acceptable band; the decision
+   step picks the cheapest setpoint inside it. Not a loss penalty: Head B learns
+   what the group accepts, and a penalty would bias that. Result: comfort vs
+   energy curve.</li>
+<li><strong>Fairness-aware conflict resolution</strong>: use cumulative discomfort to rotate
+   who wins conflicts.</li>
+<li><strong>Occupancy prediction</strong>: predict <code>located_in</code> at t+1 (link prediction), so
+   proactivity can pre-condition a room before arrival.</li>
+<li><strong>Preference drift</strong>: preferences change over months; static ID embeddings
+   need online updates.</li>
+<li><strong>Cross-system preference (O2c)</strong>: lights/blinds devices and heads; HVAC ↔
+   light correlation is a simulator knob, swept from 0 (circularity risk).</li>
+<li><strong>Cross-building transfer</strong>: carry <code>(mu, sigma)</code> from building A as a prior in
+   building B; simulator only (two <code>static.json</code> with calibration offsets),
+   compared with cold start.</li>
+<li><strong>Anonymous override attribution</strong>: infer who pressed a physical button from
+   preferences only (never camera, §9).</li>
+</ol>
+<p>Out of scope entirely: VLM embeddings, continuous-time (TGN) models, <code>HGTConv</code>,
+EnergyPlus.</p></body></html>

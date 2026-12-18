@@ -1,0 +1,455 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Simulator Requirements</title>
+<style>body{font:17px/1.6 Georgia,serif;max-width:46rem;margin:2rem auto;padding:0 1rem;color:#222}
+table{border-collapse:collapse;font-size:14px}td,th{border:1px solid #ccc;padding:.3rem .5rem;vertical-align:top}
+code{font-size:.9em}pre{overflow-x:auto;background:#f5f5f5;padding:.6rem}</style></head>
+<body><p><a href="../../../">← Back to the paper</a></p><h1>Simulator Requirements</h1>
+<p>Date: 2026-11-02
+Status: draft
+Parent spec: <code>2026-09-24-smart-building-graph-design.md</code> §4</p>
+<h2>Goal</h2>
+<p>Generate logs realistic enough that the GNN must learn the same structure it
+will meet in the real buildings (house, office), while staying simple to
+modify. Realism against a <em>specific</em> building comes from calibration
+(<code>tau</code>, <code>k</code>, solar gain fit to Home Assistant data, issue #17), not from more
+simulator detail.</p>
+<h2>Principles</h2>
+<ul>
+<li><strong>Variable, but reproducible.</strong> People are sampled from distributions; all
+  sampling uses seeded RNGs. One RNG per building, seeded from
+  <code>(SEED, building_id)</code>, so adding building N does not change buildings 1..N-1.
+  Same seed gives a byte-identical database.</li>
+<li><strong>One engine, building = config.</strong> Physics, people and override logic are
+  shared; layout, occupants and activity list come from a building config.</li>
+<li><strong>Every knob in one place.</strong> A single <code>KNOBS</code> dict in <code>knobs.py</code>. The UI (S5)
+  overrides knobs for exploratory runs only; it never edits <code>knobs.py</code>.
+  Every structure knob at 0 is the control condition (no structure).</li>
+<li><strong>Ground numbers in sources, not invention.</strong> Schedules and activities from
+  time-use surveys (HETUS, Eurostat). HETUS does not cover Portugal, so use
+  the closest available countries and state that as a limitation; room movement from
+  Markov occupancy models [Page et al. 2008]; activity → preference shift from
+  metabolic rates (met, ASHRAE 55); transient comfort after arrival
+  [de Dear 2011, alliesthesia]. Verify each reference before citing.</li>
+<li><strong>Logs only.</strong> The simulator writes what a real building can observe. Hidden
+  truth goes to a separate table that the builder never reads.</li>
+</ul>
+<h2>Output</h2>
+<p>SQLite database (stdlib <code>sqlite3</code>), replacing <code>events.csv</code> / <code>truth.json</code>:</p>
+<ul>
+<li><code>buildings</code>, <code>spaces</code>, <code>devices</code>, <code>actuators</code>, <code>sensors</code> (static layout)</li>
+<li><code>events(ts, building, kind, user, space, device, actuator, sensor, value, confidence)</code>
+  with <code>ts</code> as ISO 8601 timestamp text (<code>2026-01-01T09:00:00</code>); modules convert
+  to epoch when needed.</li>
+<li><code>truth(...)</code>: hidden preferences, profiles, per-user knobs. Evaluation only.</li>
+<li><code>meta(key, value)</code>: seed, full <code>KNOBS</code> (JSON), code version (git hash). Every
+  database can be traced to the settings that produced it, including UI runs.</li>
+</ul>
+<h2>Buildings</h2>
+<ul>
+<li><strong>Houses (first):</strong> 15 houses, Portuguese typology T0–T3. Each typology
+  hosts a set of household kinds (T0: single; T1: single, couple; T2: couple,
+  couple + child, single parent, 2 flatmates; T3: couple + 1–2 children,
+  3 flatmates), so some homes have conflicts and some have none. Household
+  roles decide person type and bedroom: partners share a bedroom, children
+  never share with adults, flatmates get their own room. Rooms: kitchen and
+  living room (both with AC), bedrooms (AC), optional home office. Floor plans
+  (real adjacency, needed for E2) come later; for now every room is adjacent
+  to the living room. Bathroom is modelled but has no HVAC: a bath/shower heats the
+  bathroom (temperature, later humidity) and changes the user's sensation
+  afterwards (B17).</li>
+<li><strong>Offices (after houses):</strong> 3–4 offices, same engine, own config.</li>
+</ul>
+<p>Cold-start holdout uses both tests: (a) new person in a known building,
+(b) new person in a new building.</p>
+<h2>Behaviours (B)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Behaviour</th>
+<th>Variability source</th>
+<th>Version</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>B1</td>
+<td>Daily routine: wake, leave, return, sleep</td>
+<td>per-day jitter (σ ~15–30 min)</td>
+<td>S1</td>
+</tr>
+<tr>
+<td>B2</td>
+<td>Weekday vs weekend routine</td>
+<td>per person type</td>
+<td>S1</td>
+</tr>
+<tr>
+<td>B3</td>
+<td>Person types: commuter, WFH, retired, student</td>
+<td>sampled per user</td>
+<td>S1</td>
+</tr>
+<tr>
+<td>B4</td>
+<td>Room movement inside the building (Markov by time of day)</td>
+<td>transition probabilities</td>
+<td>S3</td>
+</tr>
+<tr>
+<td>B5</td>
+<td>Absences: trips (multi-day), sick at home</td>
+<td>rare random days</td>
+<td>S3</td>
+</tr>
+<tr>
+<td>B6</td>
+<td>Activity shift: shared (met) component + per-user deviation (<code>w_shared</code>)</td>
+<td>per user</td>
+<td>S2 (#7)</td>
+</tr>
+<tr>
+<td>B7</td>
+<td>Season / outdoor temperature changes clothing and comfort</td>
+<td>weather series</td>
+<td>S4</td>
+</tr>
+<tr>
+<td>B8</td>
+<td>Imperfect reaction: tolerance, laziness, delay, cooldown</td>
+<td>per user</td>
+<td>S1</td>
+</tr>
+<tr>
+<td>B9</td>
+<td>Noisy press: value rounded to 0.5 °C, overshoot ("set 25 to heat fast")</td>
+<td>per press</td>
+<td>S2</td>
+</tr>
+<tr>
+<td>B10</td>
+<td>Heavy vs never-touch HVAC users</td>
+<td>per-user <code>p_override</code></td>
+<td>S1</td>
+</tr>
+<tr>
+<td>B11</td>
+<td>HVAC usage style: <code>leave_on</code>, <code>off_on_leave</code> (last one out), <code>until_comfortable</code> (off near preference, on again when uncomfortable). Turn-off = press with no value, not a label yet</td>
+<td>per user (<code>hvac_styles</code> weights)</td>
+<td>S1</td>
+</tr>
+<tr>
+<td>B12</td>
+<td>Outdoor carryover: arrival after run / cold walk shifts sensation, decays exponentially (τ ~15–30 min)</td>
+<td>outdoor activity + weather</td>
+<td>S4</td>
+</tr>
+<tr>
+<td>B13</td>
+<td>Sun: radiant warmth near windows changes sensation</td>
+<td>sun position, room orientation</td>
+<td>S4</td>
+</tr>
+<tr>
+<td>B17</td>
+<td>Bath/shower: heats bathroom, warm sensation carries over after leaving, decays like B12</td>
+<td>per event</td>
+<td>S4</td>
+</tr>
+<tr>
+<td>B14</td>
+<td>Deference in shared rooms (less likely to override right after a partner)</td>
+<td>per pair</td>
+<td>later (paper: fair-conflicts)</td>
+</tr>
+<tr>
+<td>B15</td>
+<td>Guests (unknown people)</td>
+<td>rare</td>
+<td>later (paper: uncertain-sensing)</td>
+</tr>
+<tr>
+<td>B16</td>
+<td>Preference drift over months</td>
+<td>slow</td>
+<td>later (spec §10 ext. 4)</td>
+</tr>
+</tbody>
+</table>
+<h2>Activities (A)</h2>
+<p>Each activity has a room and an approximate metabolic rate (ASHRAE 55). The
+shared activity shift (B6) is derived from met.</p>
+<table>
+<thead>
+<tr>
+<th>House</th>
+<th>Room</th>
+<th>met (approx.)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>sleep</td>
+<td>bedroom</td>
+<td>0.7</td>
+</tr>
+<tr>
+<td>hygiene / dressing</td>
+<td>bathroom / bedroom</td>
+<td>1.5–2</td>
+</tr>
+<tr>
+<td>cooking</td>
+<td>kitchen</td>
+<td>1.6–2</td>
+</tr>
+<tr>
+<td>eating</td>
+<td>kitchen / living</td>
+<td>1.0</td>
+</tr>
+<tr>
+<td>TV / relax</td>
+<td>living</td>
+<td>1.0</td>
+</tr>
+<tr>
+<td>WFH / study</td>
+<td>office / bedroom</td>
+<td>1.1</td>
+</tr>
+<tr>
+<td>exercise</td>
+<td>living</td>
+<td>3+</td>
+</tr>
+<tr>
+<td>cleaning</td>
+<td>any</td>
+<td>2+</td>
+</tr>
+<tr>
+<td>outdoor: commute, walk, run</td>
+<td>outside (feeds B12)</td>
+<td>2–8</td>
+</tr>
+<tr>
+<td>away</td>
+<td>—</td>
+<td>—</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th>Office</th>
+<th>Room</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>focus work</td>
+<td>desk area</td>
+</tr>
+<tr>
+<td>meeting</td>
+<td>meeting room</td>
+</tr>
+<tr>
+<td>presentation</td>
+<td>meeting room</td>
+</tr>
+<tr>
+<td>call</td>
+<td>desk / booth</td>
+</tr>
+<tr>
+<td>lunch / coffee</td>
+<td>kitchen</td>
+</tr>
+<tr>
+<td>away</td>
+<td>—</td>
+</tr>
+</tbody>
+</table>
+<h2>Environment (E)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Item</th>
+<th>Version</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>E1</td>
+<td>First-order thermal model per space, ideal-thermostat HVAC (as v0)</td>
+<td>S1</td>
+</tr>
+<tr>
+<td>E2</td>
+<td>Heat leak between adjacent spaces</td>
+<td>S3</td>
+</tr>
+<tr>
+<td>E3</td>
+<td>Weather series: synthetic (season + daily sine + noise) or real historical (Open-Meteo, chosen city); knob</td>
+<td>S4</td>
+</tr>
+<tr>
+<td>E4</td>
+<td>Sun position from lat/lon + timestamp (NOAA formula, stdlib math)</td>
+<td>S4</td>
+</tr>
+<tr>
+<td>E5</td>
+<td>Solar gain through windows: room orientation × window area × sun</td>
+<td>S4</td>
+</tr>
+<tr>
+<td>E6</td>
+<td>Energy proxy <code>sum |k * (setpoint - T)|</code>, <code>k = 1/TAU_HVAC</code></td>
+<td>S3 (#8)</td>
+</tr>
+<tr>
+<td>E7</td>
+<td>Presence noise + <code>confidence</code>, knob <code>p_presence_error</code></td>
+<td>S3 (#8)</td>
+</tr>
+<tr>
+<td>E8</td>
+<td>Camera structured VLM fields</td>
+<td>later</td>
+</tr>
+</tbody>
+</table>
+<h2>Invariants (I)</h2>
+<p>Checked by <code>check()</code> on every run, for every seed.</p>
+<p>Physical / structural:
+- I1 an interaction's user is present in that space at that time
+- I2 a user is in at most one space at once; enter/leave alternate
+- I3 temperature stays within physical bounds, no blow-up
+- I4 timestamps non-decreasing
+- I5 device belongs to space, actuator to device; nothing crosses buildings
+- I6 anonymous press → <code>user</code> empty; HA press → <code>user</code> set
+- I7 per-user cooldown holds</p>
+<p>Research hygiene:
+- I8 no hidden truth (<code>mu</code>, <code>tol</code>, profile weights) in <code>events</code>: leakage guard
+- I9 same seed → identical database; adding building N leaves others unchanged
+- I10 <code>w_profile = 0</code> → profile uncorrelated with <code>mu*</code> (issue #7 done-when)</p>
+<p>Plausibility (ranges, not exact):
+- I11 overrides per user per day within a plausible band (e.g. 0–5)
+- I12 named-press fraction ≈ <code>p_HA</code></p>
+<h2>Versions</h2>
+<p>Each version ends with <code>check()</code> passing and <code>build.py</code> still reading the output.</p>
+<table>
+<thead>
+<tr>
+<th>Version</th>
+<th>Content</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>S1</td>
+<td>Engine: multi-building, multi-day, SQLite, ISO timestamps, generated households, <code>KNOBS</code> dict. B1–B3, B8, B10, B11, E1. I1–I9.</td>
+</tr>
+<tr>
+<td>S2</td>
+<td>Preference structure (#7): profile, activities + met shift. B6, B9. I10.</td>
+</tr>
+<tr>
+<td>S3</td>
+<td>Room movement and absences: B4, B5. E2, E6, E7 (#8). I11–I12.</td>
+</tr>
+<tr>
+<td>S4</td>
+<td>Environment: E3–E5, B7, B12, B13.</td>
+</tr>
+<tr>
+<td>S5</td>
+<td>UI (see below).</td>
+</tr>
+<tr>
+<td>S6</td>
+<td>Offices (3–4), own configs.</td>
+</tr>
+<tr>
+<td>later</td>
+<td>B14–B16, E8.</td>
+</tr>
+</tbody>
+</table>
+<h2>UI (S5)</h2>
+<p>Purpose: the <strong>presentation of P1, as a live poster</strong>: one page that tells the
+whole development, phase by phase, with the <em>how</em> and the <em>why</em> of each step,
+and embeds live demonstrations. It also serves to explore and explain; it never
+produces results. Every number in a paper
+comes from a scripted run with knobs in code; the UI reads <code>meta</code> to show
+which settings produced a database.</p>
+<p>Uses:
+1. Debug the simulator: see behaviours (ping-pong, sun, bath, carryover) on a timeline.
+2. Build knob intuition before scripted sweeps.
+3. Understand the GNN input: one snapshot drawn as a graph.
+4. Figures for papers and supervisors; later, model output on the graph
+   (<code>mu ± sigma</code> per user, Head B attention weights) for explainability.</p>
+<p>Stack:
+- <strong>Frontend: Vue 3</strong>, loaded from CDN (no build step, no <code>node_modules</code>).
+  Chosen over Streamlit for layout and interaction flexibility.
+- <strong>Backend: Python stdlib</strong> (<code>http.server</code> + <code>sqlite3</code>), serving JSON from
+  <code>sim.db</code> and the builder's snapshots, and running small simulations with
+  knob overrides. No web framework.
+- Charts and graph drawing: <strong>D3 v7</strong> from CDN (D41).
+- <code>server.py</code> (#30): read-only JSON API over <code>sim.db</code> / <code>ui.db</code>; Run calls
+  <code>sim.py --knobs ... --out ui.db</code> as a subprocess, never touching <code>sim.db</code> (D42, D43).
+  Graph view builds one building's snapshots on the fly with <code>build.py</code> (D45).</p>
+<p>Look and feel: premium, academic. Serif typography (e.g. a book serif for
+text, a matching serif or monospace for numbers), restrained palette, generous
+whitespace, figure-like charts with captions, light and dark themes.</p>
+<p>Audience first: supervisors and committee (progress reviews), so technical depth
+over marketing. Shape: a <strong>scrolling story</strong>, one section per phase, demos inline.
+Language: English (same as the papers). Built in two steps: skeleton + demos
+first (#30, they help debug S2/S3), poster content during P1 writing.</p>
+<p>Poster structure (one section per development phase, each with a <em>how</em> panel,
+a <em>why</em> panel and, where useful, a live demo):
+1. Problem and goal: comfort with the fewest interventions; fair shared-space conflicts.
+2. Concept architecture: one interactive figure of the whole pipeline (sources →
+   common log → graph → model → use, hidden truth to evaluation only, closed
+   loop, extensions); each block opens its <em>how</em>, <em>why</em>, status and issues.
+3. Why a graph: buildings, people, devices as a heterogeneous graph (interactive schema).
+4. Simulator: why simulate (hidden truth makes recovery measurable); how
+   (population → itinerary → physics → presses); live knobs + timeline demo.
+5. Logs → graph: builder, windows, labels; live graph-evolution demo.
+6. Model: Head A <code>(mu, sigma)</code>, Head B attention.
+7. Evaluation: splits, cold-start k-shot curve, metric table.
+8. Results: filled from the frozen v1 metric table (#13).
+9. Next: real deployment and the extension papers.</p>
+<p><em>Why</em> panels render the ADRs (<code>docs/adr/*.md</code>) and spec sections directly, so
+the poster never drifts from the registered decisions (single source of truth).</p>
+<p>Two modes:
+- <strong>Live</strong>: Python backend running; Run button simulates with knob overrides.
+- <strong>Static export</strong>: precomputed JSON, no backend, hostable (e.g. GitHub Pages)
+  for sharing after the presentation; Run disabled.</p>
+<p>Views (v1, embedded in the poster):
+- <strong>Knobs</strong> panel: controls generated from <code>KNOBS</code>, a Run button (small run,
+  e.g. 5 houses × 7 days), and the <code>meta</code> of the loaded database.
+- <strong>Timeline</strong>: per house, temperature per room, setpoint, presence bars per
+  person, presses (named / anonymous, on / off).
+- <strong>Graph</strong>: time slider over snapshots, graph drawn by node type, labels
+  highlighted, play button to animate the evolution.</p>
+<p>Later: model predictions overlaid on the graph; side-by-side comparison of
+two runs.</p>
+<h2>References</h2>
+<p>Verify before citing.</p>
+<ul>
+<li>Page, J., Robinson, D., Morel, N., Scartezzini, J.-L. A generalised
+  stochastic model for the simulation of occupant presence. <em>Energy and
+  Buildings</em>, 2008.</li>
+<li>de Dear, R. Revisiting an old hypothesis of human thermal perception:
+  alliesthesia. <em>Building Research &amp; Information</em>, 2011.</li>
+<li>ANSI/ASHRAE Standard 55, Thermal Environmental Conditions for Human Occupancy.</li>
+<li>Eurostat, Harmonised European Time Use Surveys (HETUS).</li>
+</ul></body></html>

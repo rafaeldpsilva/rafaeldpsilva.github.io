@@ -1,0 +1,133 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>0001. Preference as regression (mu, sigma)</title>
+<style>body{font:17px/1.6 Georgia,serif;max-width:46rem;margin:2rem auto;padding:0 1rem;color:#222}
+table{border-collapse:collapse;font-size:14px}td,th{border:1px solid #ccc;padding:.3rem .5rem;vertical-align:top}
+code{font-size:.9em}pre{overflow-x:auto;background:#f5f5f5;padding:.6rem}</style></head>
+<body><p><a href="../../">← Back to the paper</a></p><h1>0001. Preference as regression (mu, sigma)</h1>
+<p>Status: accepted (2026-11-02)
+Date: 2026-10-26
+Issue: #1
+Paper: paper: baseline</p>
+<h2>Context</h2>
+<p>Head A of the GNN must predict each user's thermal preference for the HVAC
+in the space they occupy. It is trained on attributed interactions, whose
+labels are setpoint values (e.g. "Ana set the HVAC to 22 °C"); comfort votes
+are categorical but are used only for evaluation, never as training labels.
+Three downstream components consume Head A's output: Head B must weigh users
+by how reliable their predicted preference is when resolving conflicts;
+unknown users (cold start) must be recognisable as uncertain rather than
+treated as well known; and the energy extension must know how far the
+setpoint can move from the preference without causing discomfort. The output
+form of Head A must therefore fit setpoint labels and serve these three needs.</p>
+<h2>Options</h2>
+<ol>
+<li><strong>Classification</strong>: Head A predicts a thermal preference class, e.g. the
+   3-point scale (want cooler / no change / want warmer) or the ASHRAE 7-point
+   sensation scale (cold … neutral … hot). Loss: cross-entropy.</li>
+<li>Pros: matches how people report comfort; standard in personal comfort
+     models [Kim et al. 2018]; directly comparable with comfort votes.</li>
+<li>Cons: a class is relative to the current temperature and personal ("warm"
+     differs between users), so it gives no actionable setpoint: if the user
+     wants warmer, how much warmer? Does not match the training labels, which
+     are setpoint values. Its confidence (class probabilities) is over classes,
+     not over a setpoint, so it cannot define an acceptable temperature range.</li>
+<li><strong>Ordinal regression</strong>: classes with an order (cold &lt; neutral &lt; warm),
+   trained so that neighbouring classes are closer errors than distant ones.</li>
+<li>Pros: respects the order of comfort scales, which plain classification
+     ignores.</li>
+<li>Cons: same as classification: no actionable setpoint and no match with
+     setpoint labels.</li>
+<li><strong>Regression, point value</strong>: Head A predicts the preferred setpoint mu.
+   Loss: MSE.</li>
+<li>Pros: matches the training labels; directly actionable (a setpoint the
+     HVAC can use).</li>
+<li>Cons: no confidence: a new user and a well-known user look equally
+     certain. A single value hides that people accept a range of temperatures.</li>
+<li><strong>Regression with uncertainty (mu, sigma)</strong>: Head A predicts the preferred
+   setpoint mu and a standard deviation sigma. Loss: Gaussian negative
+   log-likelihood (NLL) [Nix &amp; Weigend 1994; Kendall &amp; Gal 2017].</li>
+<li>Pros: matches the training labels and is actionable, like option 3.
+     sigma gives the confidence that Head B, cold start and the energy
+     extension need: it shrinks as the model learns a user. Contains
+     classification: P(want warmer) = P(preference &gt; current temperature) can
+     be derived from (mu, sigma), so it can still be compared with comfort
+     votes.</li>
+<li>Cons: harder to train: NLL can inflate sigma to avoid penalties or shrink
+     it too far, so calibration must be checked. Assumes a symmetric Gaussian,
+     while tolerance to cold and to heat may differ. sigma mixes the user's
+     tolerance with the model's ignorance (see Consequences).</li>
+</ol>
+<h2>Decision</h2>
+<p>Head A predicts each user's preference as a Gaussian: a preferred setpoint
+mu and a standard deviation sigma, trained with Gaussian negative
+log-likelihood (option 4).</p>
+<h2>Why</h2>
+<p>Option 4 is the only option that both fits the training labels and serves
+the three needs stated in the context:</p>
+<ul>
+<li><strong>Labels.</strong> Interactions provide setpoint values. Options 3 and 4 learn
+  from them directly; options 1 and 2 would first have to turn each setpoint
+  into a class relative to the current temperature, discarding magnitude.</li>
+<li><strong>Head B.</strong> Weighting users by reliability needs a per-user confidence in
+  the setpoint. Only option 4 provides one: 1/sigma.</li>
+<li><strong>Cold start.</strong> An unknown user should carry a large sigma, so Head B
+  weights them low and the system does not act on a guess as if it were
+  known. A point value (option 3) makes every user look equally certain.</li>
+<li><strong>Energy.</strong> mu ± k·sigma defines how far the setpoint may move from the
+  preference, which the energy extension needs. Classes only say "warmer"
+  or "cooler", not by how much.</li>
+</ul>
+<p>Option 4 also keeps the link to the comfort literature, which mostly uses
+classification [Kim et al. 2018]: the probability that a user wants warmer,
+P(preference &gt; current temperature), follows from (mu, sigma). Predictions
+can therefore still be evaluated against categorical comfort votes. Learning
+a mean and a variance with NLL is an established technique
+[Nix &amp; Weigend 1994; Kendall &amp; Gal 2017].</p>
+<h2>Evidence</h2>
+<p>Argued, not tested. Planned checks:</p>
+<ul>
+<li>Simulator: MAE(mu, mu<em>) and recovery of mu</em> within ~0.5 °C for a single
+  user (design spec §7).</li>
+<li>Calibration: on held-out interactions, about 95% should fall inside
+  mu ± 2·sigma.</li>
+<li>Cold start: sigma for held-out users is larger than for known users and
+  shrinks as interactions are added (k-shot curve, issue #2).</li>
+<li>Real building: derived P(want warmer / cooler) compared with comfort votes.</li>
+</ul>
+<h2>Consequences</h2>
+<ul>
+<li><strong>Easier:</strong> Head B weights users by 1/sigma; cold start needs no special
+  handling beyond the "unknown" ID row; the energy extension gets its band.</li>
+<li><strong>Calibration must be monitored.</strong> NLL training can inflate sigma to avoid
+  penalties or collapse it on well-fitted users [Seitzer et al. 2022].
+  Calibration is a required metric, not an optional one.</li>
+<li><strong>sigma mixes two kinds of uncertainty.</strong> It reflects the user's tolerance
+  (how much their setpoints vary, <em>aleatoric</em>) and, for unknown users, the
+  spread across the population rather than knowledge about the user
+  (closer to <em>epistemic</em>) [Kendall &amp; Gal 2017]. The energy extension may
+  only exploit tolerance; otherwise it saves energy at the expense of the
+  users the model knows least. To be handled in the energy extension
+  (issue #20); deep ensembles are one way to separate the two
+  [Lakshminarayanan et al. 2017].</li>
+<li><strong>Symmetric assumption.</strong> A Gaussian assumes equal tolerance to cold and
+  heat. If residuals turn out asymmetric, an asymmetric distribution is a
+  later upgrade.</li>
+<li><strong>Affects:</strong> design spec §3 (Head A, Head B, loss) and §6 (metrics).</li>
+</ul>
+<h2>References</h2>
+<p>Verify each reference before citing it in a paper.</p>
+<ul>
+<li>Kim, J., Zhou, Y., Schiavon, S., Raftery, P., Brager, G. Personal comfort
+  models: predicting individuals' thermal preference using occupant heating
+  and cooling behavior and machine learning. <em>Building and Environment</em>, 2018.</li>
+<li>Nix, D. A., Weigend, A. S. Estimating the mean and variance of the target
+  probability distribution. <em>IEEE International Conference on Neural
+  Networks (ICNN)</em>, 1994.</li>
+<li>Kendall, A., Gal, Y. What uncertainties do we need in Bayesian deep
+  learning for computer vision? <em>NeurIPS</em>, 2017.</li>
+<li>Lakshminarayanan, B., Pritzel, A., Blundell, C. Simple and scalable
+  predictive uncertainty estimation using deep ensembles. <em>NeurIPS</em>, 2017.</li>
+<li>Seitzer, M., Tavakoli, A., Antic, D., Martius, G. On the pitfalls of
+  heteroscedastic uncertainty estimation with probabilistic neural networks.
+  <em>ICLR</em>, 2022.</li>
+</ul></body></html>

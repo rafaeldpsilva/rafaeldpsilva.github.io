@@ -1,0 +1,265 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Literatura: GNN heterogénea para preferências térmicas e conflitos multi-ocupante</title>
+<style>body{font:17px/1.6 Georgia,serif;max-width:46rem;margin:2rem auto;padding:0 1rem;color:#222}
+table{border-collapse:collapse;font-size:14px}td,th{border:1px solid #ccc;padding:.3rem .5rem;vertical-align:top}
+code{font-size:.9em}pre{overflow-x:auto;background:#f5f5f5;padding:.6rem}</style></head>
+<body><p><a href="../../">← Back to the paper</a></p><h1>Literatura: GNN heterogénea para preferências térmicas e conflitos multi-ocupante</h1>
+<p>Data: 2026-12-03. Pesquisa web feita por um subagente (WebSearch + WebFetch) para o paper baseline (P1).
+<strong>Ainda não lido por nós:</strong> é um ponto de partida, não uma revisão. <strong>(?)</strong> = visto só em snippet ou registo bibliográfico; DOIs só quando apareceram numa página.</p>
+<h2>Tabela</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Referência</th>
+<th>O que faz</th>
+<th>Sobreposição</th>
+<th>O que lhe falta face ao nosso</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>Abdelrahman, Chong, Miller (2022), <em>Building and Environment</em> 207:108532, DOI 10.1016/j.buildenv.2021.108532 (arXiv 2111.00199)</td>
+<td>Grafo de objetos e relações do BIM, ligado à localização e aos votos de cada ocupante; classificador prevê warmer/no change/cooler; +14–28% sobre baselines</td>
+<td><strong>Alta</strong></td>
+<td>Classificação de votos (sem regressão nem σ); votos de smartwatch, não overrides; sem nós de dispositivo/atuador; sem conflitos; sem cold-start explícito; escritório</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Abdelrahman &amp; Miller (2022), <em>Building and Environment</em> 218:109090, DOI 10.1016/j.buildenv.2022.109090 (arXiv 2202.10707)</td>
+<td>GNN sobre BIM para encontrar regiões de preferência semelhante e decidir quando pedir feedback</td>
+<td>Média</td>
+<td>Amostragem ativa, não modelo de preferência nem controlo; sem conflitos nem incerteza por utilizador</td>
+</tr>
+<tr>
+<td>3</td>
+<td>Abdelrahman, Chong, Miller (2020), SimAUD, arXiv 2007.00740 ("Build2Vec")</td>
+<td>Embeddings node2vec de grafos IFC/BIM</td>
+<td>Baixa</td>
+<td>Só representação do edifício, sem ocupantes nem preferências</td>
+</tr>
+<tr>
+<td>4</td>
+<td>Kim, Schiavon, Brager (2018), <em>Building and Environment</em> 132:114–124, DOI 10.1016/j.buildenv.2018.01.023</td>
+<td>Revisão que define os "personal comfort models"</td>
+<td>Média (enquadramento)</td>
+<td>Não é um método; referência de base</td>
+</tr>
+<tr>
+<td>5</td>
+<td>Kim, Zhou, Schiavon, Raftery, Brager (2018), <em>Building and Environment</em> 129:96–106, DOI 10.1016/j.buildenv.2017.12.011</td>
+<td>Preferência de 38 ocupantes a partir do uso de cadeiras aquecidas/arrefecidas; 6 algoritmos de ML; precisão mediana 0,73</td>
+<td><strong>Alta</strong> (aprende com ações de controlo)</td>
+<td>Um modelo por pessoa, classificação; sem grafo, cold-start, multi-ocupante nem incerteza</td>
+</tr>
+<tr>
+<td>6</td>
+<td>Quintana, Schiavon, Tartarini, Kim, Miller (2023), <em>Building and Environment</em> 227:109685, DOI 10.1016/j.buildenv.2022.109685</td>
+<td>Cohort comfort models: prever um ocupante novo a partir de semelhantes (cold-start)</td>
+<td>Média-alta</td>
+<td>Clusters em vez de embeddings aprendidos; classificação; sem grafo nem conflitos</td>
+</tr>
+<tr>
+<td>7</td>
+<td>Hirsch, Ceplak, Windisch, Kadkhoda Masoumali, Quintana, Miller, Schiavon, Schweiger (2026), arXiv 2611.12178</td>
+<td>Replicação de #6: cohort models não batem baselines triviais; aponta fugas e CV inadequada</td>
+<td>Média (metodológica)</td>
+<td>Sem método novo; útil para justificar household holdout e baselines triviais</td>
+</tr>
+<tr>
+<td>8</td>
+<td>Lee, Bilionis, Karava, Tzempelikos (2016), IHPBC (Purdue e-Pubs), "A Bayesian Approach for Learning and Predicting Personal Thermal Preference"</td>
+<td>Modelo Bayesiano com variável latente por pessoa que agrupa ocupantes</td>
+<td>Média-alta (incerteza + partilha)</td>
+<td>Sem grafo nem conflitos; votos. <strong>(?)</strong> versão em revista não confirmada</td>
+</tr>
+<tr>
+<td>9</td>
+<td>Awalgaonkar, Bilionis, et al. (2019), arXiv 1903.09094</td>
+<td>Processo Gaussiano com restrição de unimodalidade + aprendizagem ativa Bayesiana</td>
+<td>Média (incerteza)</td>
+<td>Um só utilizador; sem grafo nem conflitos. <strong>(?)</strong> autores e venue</td>
+</tr>
+<tr>
+<td>10</td>
+<td>Jung &amp; Jazizadeh (2019), <em>Building and Environment</em> 158:104–119</td>
+<td>Modelo de agentes (2–10 ocupantes) que compara estratégias HVAC com modelos pessoais de conforto e sensibilidade num espaço partilhado</td>
+<td><strong>Alta</strong></td>
+<td>Regras de agregação fixas; sem aprendizagem de pesos nem GNN. <strong>(?)</strong> DOI não visto</td>
+</tr>
+<tr>
+<td>11</td>
+<td>Topak, Pavlak, Pekeriçli, Wang, Jazizadeh (2023), <em>Building and Environment</em> 239:110401, DOI 10.1016/j.buildenv.2023.110401</td>
+<td>Escritório com 6 ocupantes (CFD), perfis probabilísticos; maximiza a probabilidade de conforto coletivo (+11/22/30%)</td>
+<td><strong>Alta</strong></td>
+<td>Otimização física, não aprendizagem; sem justiça explicável, cold-start nem grafo</td>
+</tr>
+<tr>
+<td>12</td>
+<td>Laftchiev, Romeres, Nikovski (2021), AAAI (IAAI), DOI 10.1609/aaai.v35i17.17801</td>
+<td>Preferências individuais fracamente supervisionadas + termodinâmica da sala com autoencoder + controlo de setpoint para vários utilizadores (0,5 °C)</td>
+<td><strong>Alta</strong></td>
+<td>Sem grafo nem atenção explicável; não compara regras de justiça; sem cold-start nem incerteza</td>
+</tr>
+<tr>
+<td>13</td>
+<td>Laftchiev, Romeres, Nikovski (2021), IEEE ACC, "Dynamic Thermal Comfort Optimization for Groups" (MERL TR2021-057)</td>
+<td>Otimiza setpoints para o conforto de cada pessoa dada a disposição dos lugares</td>
+<td>Alta</td>
+<td>Como #12</td>
+</tr>
+<tr>
+<td>14</td>
+<td>Su et al. (2020), IEEE CASE, "Group Comfort Models: Predicting Indoor Group Thermal Comfort by Learning Preferences of Multiple Occupants"</td>
+<td>Modelo de conforto de grupo</td>
+<td>Média-alta <strong>(?)</strong></td>
+<td>Só o registo bibliográfico; método não verificado. <strong>Ler primeiro</strong></td>
+</tr>
+<tr>
+<td>15</td>
+<td>von Frankenberg (2021), CHI EA, DOI 10.1145/3411763.3451512 (TREATI) + tese TUM</td>
+<td>Conflitos térmicos com rationale management e human-in-the-loop; satisfação, justiça, energia</td>
+<td><strong>Alta</strong></td>
+<td>Justiça por regras, não pesos aprendidos; sem GNN nem regressão probabilística; escritório</td>
+</tr>
+<tr>
+<td>16</td>
+<td>Zhao, Taherisadr, Elmalaki (2023), arXiv 2307.05857 (FAIRO)</td>
+<td>Justiça adaptativa em decisão sequencial human-in-the-loop (Options RL)</td>
+<td>Média <strong>(?)</strong></td>
+<td>Aplicação térmica não confirmada; sem modelo de preferência por grafo</td>
+</tr>
+<tr>
+<td>17</td>
+<td>Natarajan &amp; Laftchiev (2018), MERL TR2018-156</td>
+<td>Modelo geral de poucos utilizadores, personalizado para um novo por aprendizagem ativa</td>
+<td>Média (cold-start)</td>
+<td>Sem grafo, multi-ocupante nem incerteza. <strong>(?)</strong> venue</td>
+</tr>
+<tr>
+<td>18</td>
+<td>Gao et al. (2020), arXiv 2004.14382</td>
+<td>Transfer learning entre cidades para sensação térmica</td>
+<td>Baixa</td>
+<td>Sensação da população, não preferência individual</td>
+</tr>
+<tr>
+<td>19</td>
+<td>"A reinforcement learning approach for thermostat setpoint preference learning", <em>Building Simulation</em> (2023/2024), DOI 10.1007/s12273-023-1056-7</td>
+<td>RL off-policy com overrides não solicitados; ocupantes sintéticos via EnergyPlus</td>
+<td><strong>Alta</strong> (overrides + simulador com preferências conhecidas)</td>
+<td>Sem grafo, multi-ocupante nem incerteza. <strong>(?)</strong> autores</td>
+</tr>
+<tr>
+<td>20</td>
+<td>Suman, Rivest, Etemad (2021/22), arXiv 2112.00971</td>
+<td>RL Bayesiano em smart home parcialmente observável; identifica o utilizador presente ou se é novo; até 5 humanos simulados</td>
+<td>Média-alta</td>
+<td>Não combina preferências nem usa grafo</td>
+</tr>
+<tr>
+<td>21</td>
+<td>Hong, Sun, Chen, Taylor-Lange, Yan (2015), <em>Energy and Buildings</em> (obFMU, LBNL)</td>
+<td>Co-simulação de comportamento de ocupantes (FMI + EnergyPlus)</td>
+<td>Baixa-média</td>
+<td>Comportamentos energéticos, não preferências latentes como ground truth</td>
+</tr>
+<tr>
+<td>22</td>
+<td>Nweye et al., CityLearn v2 (2024), arXiv 2405.03848</td>
+<td>Ambiente RL com modelos de override por tipo de ocupante</td>
+<td>Média</td>
+<td>Tipos agregados, sem preferência individual nem grafo. <strong>(?)</strong> autores</td>
+</tr>
+<tr>
+<td>23</td>
+<td>Berkes, Vakalis, Rolnick, Bengio (2025), NeurIPS workshop Tackling Climate Change with ML (HVAC-GRACE)</td>
+<td>RL com edifícios como grafos heterogéneos, transferência zero-shot</td>
+<td>Média</td>
+<td>Sem ocupantes nem preferências</td>
+</tr>
+<tr>
+<td>24</td>
+<td>Wang et al. (2026), MERL TR2026-106 / <em>Advances in Applied Energy</em> <strong>(?)</strong></td>
+<td>GNN informada pela física (difusão de calor entre zonas) em RL multi-agente</td>
+<td>Baixa-média</td>
+<td>Só física, sem ocupantes</td>
+</tr>
+<tr>
+<td>25</td>
+<td>Bhatt, Lin, Amos, Salim, Hu (2026), arXiv 2606.22911 (ThermoLLM)</td>
+<td>Controlo HVAC multi-zona por LLM com grafo de conhecimento Brick</td>
+<td>Baixa-média</td>
+<td>Sem GNN nem preferências</td>
+</tr>
+<tr>
+<td>26</td>
+<td>Zhang et al. (PolyU), GNN-RNN para temperatura interior e controlo ótimo</td>
+<td>GNN sobre a sala/AVAC</td>
+<td>Baixa</td>
+<td>Sem ocupantes. <strong>(?)</strong> venue e ano</td>
+</tr>
+<tr>
+<td>27</td>
+<td><em>Scientific Reports</em> (2025), DOI 10.1038/s41598-025-89776-6, GAT + stacking ensemble como recomendador de setpoints (Shenzhen Qianhai)</td>
+<td>Setpoints adaptados a preferências individuais, −15% energia</td>
+<td>Média <strong>(?)</strong></td>
+<td>Não aberto (paywall); nós e conflitos desconhecidos. <strong>Ler primeiro</strong></td>
+</tr>
+<tr>
+<td>28</td>
+<td>Liu, Wu, Wu (2024), <em>Energy and Buildings</em> <strong>(?)</strong></td>
+<td>DRL multi-agente para HVAC multi-zona centrado no ocupante</td>
+<td>Baixa-média</td>
+<td>PMV, sem preferência individual nem justiça</td>
+</tr>
+</tbody>
+</table>
+<p>Não verificados e deixados de fora: "GNN Ensemble with PSO for Privacy-Preserving Thermal Comfort Prediction" (ResearchGate 403); "Human-Centric Predictive Control of Hybrid HVAC … Graph Attention Networks" (só num agregador).</p>
+<h2>Os mais próximos e em que nos distinguimos</h2>
+<ol>
+<li><strong>#1 Abdelrahman et al. 2022</strong>: perdemos "primeira GNN para preferência térmica pessoal". Mantemos: grafo heterogéneo tipado (utilizador, dispositivo, atuador, sensor), regressão (μ, σ), rótulos de overrides, casas, cold-start.</li>
+<li><strong>#5 Kim et al. 2018</strong>: perdemos "primeiros a aprender com ações de controlo". Mantemos: overrides de AVAC partilhado numa casa, um modelo partilhado entre utilizadores.</li>
+<li><strong>#12–13 Laftchiev et al. 2021</strong>: mantemos atenção aprendida e explicável comparada com média, 1/σ, min-max e prioridade por papel; incerteza por utilizador.</li>
+<li><strong>#10–11 Jung &amp; Jazizadeh 2019, Topak et al. 2023</strong>: perdemos "primeiros a usar perfis probabilísticos em conflitos". Mantemos pesos aprendidos e dependentes do contexto.</li>
+<li><strong>#15 von Frankenberg 2021</strong>: perdemos "primeira resolução justa e explicável". Mantemos explicação por atenção dentro de uma GNN que partilha o encoder com a Head A.</li>
+</ol>
+<p><strong>Novidade defensável:</strong> um encoder GNN heterogéneo sobre snapshots de 15 min, partilhado por (A) preferência por utilizador N(μ, σ) aprendida com overrides como rótulos e embedding "unknown" para cold-start, e (B) agregação multi-ocupante por atenção comparada com quatro regras; treino num simulador com preferências latentes conhecidas; três splits (tempo, household, utilizador–contexto). Cada peça tem precedentes isolados; a combinação não apareceu.</p>
+<h2>Por verificar</h2>
+<ul>
+<li>Métodos de #14 (Su 2020) e #27 (<em>Scientific Reports</em> 2025): podem estar perto da Head B.</li>
+<li>GNNs para conforto em revistas 2025–2026 sem preprint aberto (cobertura parcial do ScienceDirect).</li>
+<li><strong>Recomendação de grupos</strong> (ex. AGREE, atenção para agregar preferências de um grupo): não pesquisado; provável precedente da ideia da Head B. Citar e enquadrar a nossa contribuição como aplicação ao edifício com σ como entrada.</li>
+<li>Aplicação térmica do FAIRO (#16); autores de #19, #22, #24, #28.</li>
+</ul>
+<h2>Fontes</h2>
+<ul>
+<li>https://arxiv.org/abs/2111.00199</li>
+<li>https://arxiv.org/abs/2202.10707</li>
+<li>https://arxiv.org/pdf/2007.00740</li>
+<li>https://escholarship.org/uc/item/18d174zs</li>
+<li>https://escholarship.org/uc/item/54n6b7m3</li>
+<li>https://export.arxiv.org/abs/2208.03078</li>
+<li>https://arxiv.org/abs/2611.12178</li>
+<li>https://docs.lib.purdue.edu/ihpbc/233</li>
+<li>https://arxiv.org/abs/1903.09094</li>
+<li>https://par.nsf.gov/servlets/purl/10107640</li>
+<li>https://pure.psu.edu/en/publications/collective-comfort-optimization-in-multi-occupancy-environments-b/</li>
+<li>https://merl.com/publications/TR2021-011</li>
+<li>https://www.merl.com/publications/TR2021-057</li>
+<li>https://researchr.org/publication/SuZXWLGG20</li>
+<li>https://ase.in.tum.de/lehrstuhl_1/research/paper/vonFrankenberg_CHI21_ThermalComfortConflicts.pdf</li>
+<li>https://arxiv.org/abs/2307.05857</li>
+<li>https://merl.com/publications/docs/TR2018-156.pdf</li>
+<li>https://arxiv.org/pdf/2004.14382</li>
+<li>https://link.springer.com/doi/10.1007/s12273-023-1056-7</li>
+<li>https://arxiv.org/abs/2112.00971</li>
+<li>https://escholarship.org/uc/item/38p241sg</li>
+<li>https://arxiv.org/pdf/2405.03848</li>
+<li>https://neurips.cc/virtual/2025/poster/126943</li>
+<li>https://www.merl.com/publications/TR2026-106</li>
+<li>https://arxiv.org/abs/2606.22911</li>
+<li>https://ira.lib.polyu.edu.hk/bitstream/10397/108200/1/Zhang_Graph_Neural_Network-based.pdf</li>
+<li>https://www.nature.com/articles/s41598-025-89776-6</li>
+</ul></body></html>

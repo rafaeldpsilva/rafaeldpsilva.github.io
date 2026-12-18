@@ -1,0 +1,115 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>0002. Minimal frozen v1 baseline; extensions added one at a time</title>
+<style>body{font:17px/1.6 Georgia,serif;max-width:46rem;margin:2rem auto;padding:0 1rem;color:#222}
+table{border-collapse:collapse;font-size:14px}td,th{border:1px solid #ccc;padding:.3rem .5rem;vertical-align:top}
+code{font-size:.9em}pre{overflow-x:auto;background:#f5f5f5;padding:.6rem}</style></head>
+<body><p><a href="../../">← Back to the paper</a></p><h1>0002. Minimal frozen v1 baseline; extensions added one at a time</h1>
+<p>Status: accepted (2026-11-02)
+Date: 2026-10-26
+Issue: #5
+Paper: paper: baseline</p>
+<h2>Context</h2>
+<p>The project has many candidate features beyond core preference learning and
+conflict resolution: energy-aware decisions, fairness-aware conflicts,
+occupancy prediction, preference drift, cross-system preference, cross-building
+transfer and anonymous override attribution (design spec §10). Each can change
+the model, the loss, the decision step or the data. If several enter at once,
+no result can be credited to any one of them. The PhD also has to produce a
+series of papers (milestones 2–7), each with its own claim, so each claim
+needs its own controlled comparison. The question is how much goes into the
+first model (v1).</p>
+<h2>Options</h2>
+<ol>
+<li><strong>Everything in v1</strong>: build one full system with all features, evaluate it
+   once.</li>
+<li>Pros: one model to maintain; features can interact as they would in
+     deployment; the final system exists early.</li>
+<li>Cons: gains cannot be attributed: if comfort improves, was it Head B,
+     fairness rotation or occupancy prediction? Many coupled parts to debug at
+     once, before the core is known to work. One big paper instead of a series.
+     Late failure: if the core (Head A) does not learn, every feature on top is
+     wasted work.</li>
+<li><strong>Minimal v1, not frozen</strong>: start minimal, keep improving v1 as extensions
+   are added.</li>
+<li>Pros: the baseline benefits from every fix.</li>
+<li>Cons: the reference moves: extension 3 is compared with a different v1 than
+     extension 1, so results across papers are not comparable. Changes to v1
+     made while tuning an extension leak into the baseline.</li>
+<li><strong>Minimal frozen v1 + one extension per comparison</strong>: v1 = Head A + Head B</li>
+<li>proactivity rule on HVAC only (spec §1, objectives O1–O6). Freeze its
+   config, seeds and dataset version. Each extension is added alone and
+   compared with frozen v1 on the same simulator data and the same metric
+   table (§6). v1 already <em>logs</em> energy and cumulative fairness, without
+   optimizing them.</li>
+<li>Pros: each gain has a single cause (an ablation by construction). The
+     core is tested before anything is built on it. Each extension becomes a
+     self-contained paper. A fixed reference makes results comparable across
+     papers.</li>
+<li>Cons: interactions between extensions (e.g. energy + fairness) are not
+     measured in single-extension comparisons. A bug found in v1 after freezing
+     forces a new frozen version and re-running finished comparisons. v1 alone
+     may look weak to reviewers on energy or fairness.</li>
+</ol>
+<h2>Decision</h2>
+<p>Option 3. v1 is the simplest model that meets O1–O6 and is frozen (config,
+seeds, dataset version saved). Every extension in §10 is added alone and
+compared against it on the same data and metric table. Energy and cumulative
+fairness are measured in v1, not optimized.</p>
+<h2>Why</h2>
+<ul>
+<li><strong>Attribution.</strong> With one change per comparison, any difference in the
+  metric table is caused by that change. This is the logic of an ablation
+  study; papers that add several components at once and report one combined
+  gain are a known weakness in ML research [Lipton &amp; Steinhardt 2018].</li>
+<li><strong>Strong, fixed baseline.</strong> Reported gains are often due to weak or
+  changing baselines rather than to the new method [Melis et al. 2018;
+  Ferrari Dacrema et al. 2019]. A frozen, tuned v1 that every extension must
+  beat avoids this. Saving seeds and config also answers the reproducibility
+  concerns about variance across runs [Henderson et al. 2018].</li>
+<li><strong>Measured, not optimized.</strong> Logging energy and cumulative fairness in v1
+  gives every later paper a "before" value. Without it, an energy or fairness
+  extension would have nothing to compare against.</li>
+<li><strong>Risk order.</strong> Head A is the base of every extension. Testing it alone
+  first (recovery of mu*, calibration, cold start) means a failure is found
+  before months of extension work depend on it.</li>
+<li><strong>One paper per extension.</strong> Milestones 2–7 each ask one question; a
+  single-cause comparison against v1 is the answer each needs.</li>
+</ul>
+<p>Interactions between extensions are a real question, but a later one: once
+each extension has a measured effect alone, combining two is itself an
+extension with its own comparison.</p>
+<h2>Evidence</h2>
+<p>Argued, not tested. This is a methodology choice; it is checked by process,
+not by an experiment:</p>
+<ul>
+<li>v1 frozen as a tagged commit with config, seeds and dataset version (and the
+  <code>sim.db</code> <code>meta</code> table, D17).</li>
+<li>Every extension run reports the full §6 metric table next to the frozen v1.</li>
+</ul>
+<h2>Consequences</h2>
+<ul>
+<li><strong>Easier:</strong> each extension paper has a ready baseline and table; debugging
+  is local to one change; papers can be written in sequence.</li>
+<li><strong>Harder:</strong> a bug fixed in v1 after freezing means a new frozen version
+  (v1.1) and re-running comparisons made against the old one. Each freeze must
+  be logged in <code>docs/decisions.md</code>.</li>
+<li><strong>Not measured:</strong> combined effects of extensions, until a combination is run
+  as its own comparison.</li>
+<li><strong>Rules out:</strong> optimizing energy or fairness inside v1 (e.g. an energy
+  penalty in the loss); those belong to extensions 1 and 2.</li>
+<li><strong>Affects:</strong> design spec §1 (Approach), §6 (Protocol), §10 (Extensions);
+  milestones 2–7.</li>
+</ul>
+<h2>References</h2>
+<p>Verify each reference before citing it in a paper.</p>
+<ul>
+<li>Lipton, Z. C., Steinhardt, J. Troubling trends in machine learning
+  scholarship. <em>ICML Debates workshop</em>, 2018 (also <em>ACM Queue</em>, 2019).</li>
+<li>Melis, G., Dyer, C., Blunsom, P. On the state of the art of evaluation in
+  neural language models. <em>ICLR</em>, 2018.</li>
+<li>Ferrari Dacrema, M., Cremonesi, P., Jannach, D. Are we really making much
+  progress? A worrying analysis of recent neural recommendation approaches.
+  <em>RecSys</em>, 2019.</li>
+<li>Henderson, P., Islam, R., Bachman, P., Pineau, J., Precup, D., Meger, D.
+  Deep reinforcement learning that matters. <em>AAAI</em>, 2018.</li>
+</ul></body></html>

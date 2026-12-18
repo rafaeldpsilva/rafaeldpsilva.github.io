@@ -1,0 +1,79 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>0004. Preference structure: profile = person type, additive met-based activity shift</title>
+<style>body{font:17px/1.6 Georgia,serif;max-width:46rem;margin:2rem auto;padding:0 1rem;color:#222}
+table{border-collapse:collapse;font-size:14px}td,th{border:1px solid #ccc;padding:.3rem .5rem;vertical-align:top}
+code{font-size:.9em}pre{overflow-x:auto;background:#f5f5f5;padding:.6rem}</style></head>
+<body><p><a href="../../">← Back to the paper</a></p><h1>0004. Preference structure: profile = person type, additive met-based activity shift</h1>
+<p>Status: proposed
+Date: 2026-12-17
+Issue: #7
+Paper: paper: baseline</p>
+<h2>Context</h2>
+<p>O2a (cold start) and O2b (unseen context) are only learnable if the simulated
+preferences have structure the model can exploit: a profile that predicts
+<code>mu*_u</code>, and activity effects that transfer between people. Spec §4 fixes the
+form (<code>mu*_u = base + w_profile * profile_u + noise</code>; activity shift = shared
+component + per-user deviation, <code>w_shared</code>) and requires every strength at 0
+to be the control condition. It does not fix what the profile is, how met maps
+to a shift, or how the two shift components combine.</p>
+<h2>Options</h2>
+<p>Profile:
+1. <strong>Person type</strong> (commuter, wfh, retired, student, child) with a fixed °C offset per type.
+   - Pros: already drawn in S1; matches spec §4 "optional profile (role)"; what a real onboarding form asks.
+   - Cons: only retired/child carry an offset, so the profile explains ~20% of <code>mu*</code> variance at <code>w_profile = 1</code>.
+2. <strong>New attributes</strong> (sex, age, body mass) with literature effects (e.g. women ~1 °C warmer [Karjalainen 2012]).
+   - Pros: richer, better-sourced signal.
+   - Cons: new draws and fields nobody else uses yet; more to defend; not in the spec.
+3. <strong>Random latent profile vector</strong>.
+   - Pros: tunable dimension.
+   - Cons: has no real-world counterpart, so the real deployment could never supply it.</p>
+<p>Noise when <code>w_profile</code> changes:
+1. <strong>Additive, fixed noise sd</strong> (spec formula as written): total variance grows with <code>w_profile</code>.
+2. <strong>Variance-preserving</strong> (<code>sqrt(1 - w^2) * noise</code>): total variance constant.</p>
+<p>Met to shared shift:
+1. <strong>Linear</strong>: <code>-met_slope * (met - 1)</code>, <code>met_slope = 2 °C/met</code>.
+2. <strong>Solve PMV = 0</strong> [Fanger; ASHRAE 55] per activity.</p>
+<p>Combining shared and per-user parts:
+1. <strong>Additive</strong>: <code>w_shared * shared(met) + N(0, activity_dev_sd)</code>.
+2. <strong>Convex</strong>: <code>w_shared * shared + (1 - w_shared) * dev</code>.</p>
+<h2>Decision</h2>
+<p>Profile = person type, <code>PROFILE = {retired: +1, child: -1, others: 0}</code> (°C), scaled by
+<code>w_profile</code> (default 1). Additive noise with fixed <code>pref_sd = 1</code>. Linear met shift,
+<code>met_slope = 2</code>. Additive shared + per-user deviation, <code>w_shared = 1</code>, <code>activity_dev_sd = 0.5</code>.</p>
+<h2>Why</h2>
+<ul>
+<li>Person type is the minimum the spec names and is observable at onboarding, so the
+  same feature exists in the real building. Direction of the offsets: older adults
+  prefer warmer [Schellen et al. 2010], children cooler [Teli et al. 2012]; magnitudes
+  are placeholders.</li>
+<li>Additive noise keeps the idiosyncratic part (what no profile can predict) fixed
+  across a <code>w_profile</code> sweep, so the gain of a profile-aware model over an ID-only one
+  measures exactly the explained variance. It is also the spec formula as written.</li>
+<li>Linear met mapping is monotone in the right direction and has one knob to calibrate;
+  PMV needs clothing, air speed and humidity that the simulator does not model yet (S4).</li>
+<li>Additive deviation keeps the per-user part independent of <code>w_shared</code>, so <code>w_shared = 0</code>
+  means "no transferable effect" without also changing how much people differ.</li>
+<li>With <code>w_profile = w_shared = 0</code>, <code>mu*</code> and the shift draw from the same random numbers,
+  so a sweep is a paired comparison (common random numbers).</li>
+</ul>
+<h2>Evidence</h2>
+<p>Argued, not tested on a model. Generator check (I10, 2000 houses, seed 0): eta² of
+<code>mu*</code> on type = 0.0011 at <code>w_profile = 0</code>, 0.198 at 1; eta² of shift on activity =
+0.0002 at <code>w_shared = 0</code>, 0.898 at 1. Full run (100 × 60): 0.181 / 0.893 on, 0.013 / 0.000 off
+(null expectation for 179 people ≈ 0.022).</p>
+<h2>Consequences</h2>
+<ul>
+<li>O2a can now be measured against a known ceiling (explained variance of the profile).</li>
+<li>The builder does not read the profile yet: a profile-aware model needs an observable
+  occupant table (open question, #7 report).</li>
+<li><code>met_slope</code> and the <code>PROFILE</code> magnitudes must be verified against sources before a paper.</li>
+<li>Activities change the target every block, so presses rise (7.3 → 11.6 per person per day).</li>
+</ul>
+<h2>References</h2>
+<ul>
+<li>Fanger, P.O. Thermal Comfort. 1970. ANSI/ASHRAE Standard 55.</li>
+<li>Schellen, L. et al. Differences between young adults and elderly in thermal comfort. Indoor Air, 2010.</li>
+<li>Teli, D. et al. Naturally ventilated classrooms: children's thermal sensation. Energy and Buildings, 2012.</li>
+<li>Karjalainen, S. Thermal comfort and gender: a literature review. Indoor Air, 2012.
+(Verify each before citing.)</li>
+</ul></body></html>

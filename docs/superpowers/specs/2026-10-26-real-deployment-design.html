@@ -1,0 +1,325 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Real Deployment — Design</title>
+<style>body{font:17px/1.6 Georgia,serif;max-width:46rem;margin:2rem auto;padding:0 1rem;color:#222}
+table{border-collapse:collapse;font-size:14px}td,th{border:1px solid #ccc;padding:.3rem .5rem;vertical-align:top}
+code{font-size:.9em}pre{overflow-x:auto;background:#f5f5f5;padding:.6rem}</style></head>
+<body><p><a href="../../../">← Back to the paper</a></p><h1>Real Deployment — Design</h1>
+<p>Date: 2026-10-26
+Status: draft, awaiting review
+Depends on: <code>2026-09-24-smart-building-graph-design.md</code> (schema, model, log
+format §5, metric table §6, extensions §10). This spec does not repeat them; it
+only adds what changes in a real environment.</p>
+<h2>1. Goal</h2>
+<p>Run the same experiments as the simulator in real buildings:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Simulator</th>
+<th>Real</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>v1 baseline</td>
+<td>✓</td>
+<td>✓</td>
+</tr>
+<tr>
+<td>v1 + each extension</td>
+<td>✓</td>
+<td>✓ where feasible (§6)</td>
+</tr>
+</tbody>
+</table>
+<p>The claim to support: <strong>the ranking of extensions found in simulation holds in
+real buildings.</strong></p>
+<h2>2. Sites</h2>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>House</th>
+<th>Office</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Status</td>
+<td>confirmed</td>
+<td><strong>pending agreement</strong></td>
+</tr>
+<tr>
+<td>Participants</td>
+<td>researcher + 2 residents (all agreed)</td>
+<td>unknown</td>
+</tr>
+<tr>
+<td>Platform</td>
+<td>Home Assistant</td>
+<td>TBD</td>
+</tr>
+<tr>
+<td>HVAC</td>
+<td>AC</td>
+<td>TBD</td>
+</tr>
+<tr>
+<td>Lights</td>
+<td>some controllable</td>
+<td>TBD</td>
+</tr>
+<tr>
+<td>Camera</td>
+<td>1</td>
+<td>TBD</td>
+</tr>
+<tr>
+<td>Sensors</td>
+<td>TBD (list)</td>
+<td>desk presence, light, corridor motion, temp/humidity, CO2, noise (exact list TBD)</td>
+</tr>
+</tbody>
+</table>
+<p>The house alone is enough to run the full protocol (§4), including conflicts:
+three users share common spaces. With three users, conflict results are
+small-sample: report them per user and per situation, not as averages only. The office adds a second building type
+(residential vs office) and a cross-building transfer case study (§5).</p>
+<h2>3. Data collection</h2>
+<p>The HA adapter writes the <strong>same log format</strong> as the simulator
+(<code>static.json</code> + <code>events.parquet</code>). The graph builder is unchanged.</p>
+<table>
+<thead>
+<tr>
+<th>Event kind</th>
+<th>Real source</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>interaction (attributed)</td>
+<td>HA app, one account per user</td>
+</tr>
+<tr>
+<td>interaction (anonymous)</td>
+<td>AC remote, wall controls</td>
+</tr>
+<tr>
+<td>device_state</td>
+<td>HA entity states</td>
+</tr>
+<tr>
+<td>sensor_reading</td>
+<td>HA sensors</td>
+</tr>
+<tr>
+<td>camera_reading</td>
+<td>on-edge VLM → structured fields (design spec §2)</td>
+</tr>
+<tr>
+<td>presence</td>
+<td>fusion of mmWave counts + BLE identity, see below</td>
+</tr>
+<tr>
+<td>activity</td>
+<td>calendar / manual tags; camera <code>activity</code> field</td>
+</tr>
+</tbody>
+</table>
+<h3>Room-level presence</h3>
+<p>Two separate questions, two sources, fused:</p>
+<table>
+<thead>
+<tr>
+<th>Question</th>
+<th>Source</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>How many people are in the room?</td>
+<td>mmWave sensor per room (Aqara FP2, Everything Presence One/Lite, or DIY LD2410/LD2450 + ESP32)</td>
+<td>Detects still people. Anonymous, nothing to wear</td>
+</tr>
+<tr>
+<td>Who is it?</td>
+<td>BLE room tracking with an ESP32 per room (Bermuda or ESPresense in HA)</td>
+<td>Tracks the researcher's watch and residents' iPhones (HA "Private BLE Device" resolves rotating addresses). Verify current iOS support before buying</td>
+</tr>
+</tbody>
+</table>
+<p>Fusion rule, per room and window:
+- Assign identified users to rooms using BLE, constrained by the mmWave counts.
+- <code>confidence</code>: high when a worn device (watch) and the count agree; lower for
+  phone-only evidence (phones get left on tables and chargers).
+- Count above the number of identified users → anonymous occupant(s), mapped to
+  the "unknown" user row (design spec §2).</p>
+<p>Rejected: camera identity (forbidden, §7), UWB (no open room-positioning API
+on iPhone), keychain BLE tags (forgotten, not seamless).</p>
+<p>Office: assigned desk-presence sensors can provide identity directly (§8).</p>
+<p>Hardware per room (house): 1 mmWave sensor + 1 ESP32 BLE proxy.</p>
+<h3>Comfort votes (new)</h3>
+<p>The only real substitute for the simulator's ground truth <code>mu*</code>.</p>
+<ul>
+<li>HA mobile notification: "How do you feel?" on the ASHRAE 7-point scale
+  (cold … neutral … hot).</li>
+<li>Rate-limited (e.g. max 3/day/user) and also available on demand.</li>
+<li>Logged as event kind <code>comfort_vote</code>. Used <strong>only for evaluation, never as a
+  training label</strong>, so the metrics stay independent of what the model saw.</li>
+</ul>
+<h2>4. Protocol</h2>
+<h3>Stage 0 — logging only (no model control)</h3>
+<p>HA logs everything, the AC runs as usual, comfort votes are collected. This
+produces the shared real dataset and a "no model" reference for overrides,
+energy and comfort.</p>
+<h3>Stage 1 — offline evaluation</h3>
+<p>Every variant is trained on the <strong>same</strong> logged data and tested on the <strong>same</strong>
+held-out weeks (time split, as in the design spec §5). Fair and cheap; covers
+all prediction metrics.</p>
+<h3>Stage 2 — online evaluation</h3>
+<p>The model controls the AC. Only for the best 1–2 variants from Stage 1, since
+it is slow.</p>
+<ul>
+<li><strong>Crossover design</strong>: alternate variants by day (balanced across weekdays,
+  randomized order), so weather and occupancy affect all variants equally.
+  Never "week 1 = baseline, week 2 = extension": season confounds it.</li>
+<li>Measures: overrides/day, comfort votes, energy.</li>
+</ul>
+<h3>Metric substitutes</h3>
+<p>Metric definitions live in the design spec §6. Real substitutes:</p>
+<table>
+<thead>
+<tr>
+<th>Simulator metric</th>
+<th>Real substitute</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MAE(mu, mu*)</td>
+<td>MAE vs held-out attributed interactions</td>
+</tr>
+<tr>
+<td>Conflict / cumulative fairness</td>
+<td>per-user comfort votes (distance from neutral), over time</td>
+</tr>
+<tr>
+<td>k-shot curve vs truth</td>
+<td>k-shot curve vs held-out interactions</td>
+</tr>
+<tr>
+<td>Energy proxy</td>
+<td>AC energy from HA / smart plug</td>
+</tr>
+<tr>
+<td>Overrides/day</td>
+<td>measured directly</td>
+</tr>
+</tbody>
+</table>
+<h2>5. Sim → real transfer</h2>
+<p>Compared on Stage 1 data:</p>
+<table>
+<thead>
+<tr>
+<th>Variant</th>
+<th>Training</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Real cold start</td>
+<td>real data only</td>
+</tr>
+<tr>
+<td>Sim zero-shot</td>
+<td>simulator only, applied to real as is</td>
+</tr>
+<tr>
+<td>Sim pretrain + fine-tune</td>
+<td>simulator, then fine-tuned on real</td>
+</tr>
+</tbody>
+</table>
+<p>Report each as a learning curve: metric vs weeks of real data used (1, 2, 4, …).
+If pretraining reaches baseline accuracy with fewer real weeks, the simulator
+has value beyond validation: it reduces how much real data is needed.</p>
+<p>Optional: simulator with default physics vs simulator calibrated to the house
+(<code>tau</code>, <code>k</code>), to see whether calibration matters.</p>
+<h2>6. Extensions in the real environment</h2>
+<table>
+<thead>
+<tr>
+<th>Extension (design spec §10)</th>
+<th>Real?</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1. Energy-aware decisions</td>
+<td>✓ house</td>
+</tr>
+<tr>
+<td>2. Fairness-aware conflicts</td>
+<td>✓ house (3 users)</td>
+</tr>
+<tr>
+<td>3. Occupancy prediction</td>
+<td>✓ house, labels limited by presence accuracy (§3)</td>
+</tr>
+<tr>
+<td>4. Preference drift</td>
+<td>✓, needs months of data</td>
+</tr>
+<tr>
+<td>5. Cross-system (O2c)</td>
+<td>✓ house, lights are controllable</td>
+</tr>
+<tr>
+<td>6. Cross-building transfer</td>
+<td>case study only, see below</td>
+</tr>
+<tr>
+<td>7. Anonymous attribution</td>
+<td>needs a small labeled set for validation</td>
+</tr>
+</tbody>
+</table>
+<h3>Cross-building case study (house ↔ office)</h3>
+<ul>
+<li>Shared users: likely only the researcher, so <strong>n = 1</strong>. A feasibility
+  demonstration, not a statistical result. The statistical claim stays in the
+  simulator.</li>
+<li>House vs office differs in <strong>context</strong> (clothing, activities, no meetings),
+  not only in the building. With n = 1 the two effects cannot be separated; the
+  simulator separates them under controlled conditions.</li>
+<li>Independent of shared users: running the v1 baseline in both sites tests
+  whether the model generalizes across building types.</li>
+</ul>
+<h2>7. Ethics and safety</h2>
+<p>Extends the design spec §9.</p>
+<ul>
+<li><strong>Consent</strong>: both residents and any office participant, documented. The
+  experimental design (Stage 2 control) is part of the ethics submission.</li>
+<li><strong>Researcher as participant</strong>: declared as a limitation (knows the system,
+  may bias behavior).</li>
+<li><strong>Camera at home</strong>: on-edge, descriptors only, no frames stored. Guests have
+  not consented: privacy mode (camera off) toggle in HA, used when guests are
+  present.</li>
+<li><strong>Safety bound</strong>: model setpoints are clamped to a fixed range (e.g.
+  18–26 °C), manual override always wins, and one HA switch returns full
+  control to the users.</li>
+</ul>
+<h2>8. Open questions</h2>
+<ol>
+<li><strong>Room-level presence accuracy.</strong> Approach decided (§3). Before Stage 0:
+   short validation in the house (residents log their room by hand for a few
+   days) to measure how often the fused presence is right.
+   Office: desk-presence sensors may solve it if desks are <strong>assigned</strong>
+   (desk → user gives identity and room). With hot-desking they only give
+   anonymous occupancy. Assigned-desk presence is personal data (§7).</li>
+<li><strong>Office</strong>: participants, platform, exact sensor list, desk assignment
+   policy, once agreed.</li>
+<li><strong>Duration</strong>: weeks of Stage 0 before Stage 1 (seasons matter for AC).</li>
+</ol></body></html>

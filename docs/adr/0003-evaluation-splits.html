@@ -1,0 +1,142 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>0003. Time split always; household and context holdouts on top</title>
+<style>body{font:17px/1.6 Georgia,serif;max-width:46rem;margin:2rem auto;padding:0 1rem;color:#222}
+table{border-collapse:collapse;font-size:14px}td,th{border:1px solid #ccc;padding:.3rem .5rem;vertical-align:top}
+code{font-size:.9em}pre{overflow-x:auto;background:#f5f5f5;padding:.6rem}</style></head>
+<body><p><a href="../../">← Back to the paper</a></p><h1>0003. Time split always; household and context holdouts on top</h1>
+<p>Status: accepted (2026-11-30)
+Date: 2026-11-30
+Issue: #3
+Paper: paper: baseline</p>
+<h2>Context</h2>
+<p>Objective O2 (unexpressed preferences) has two variants: (a) a cold-start
+user, never seen in training, and (b) a known user in an unseen context. Each
+needs a split that hides the right thing and nothing else. The data adds
+constraints that make the obvious choices leak: people share homes, so a
+hidden person still appears in their partner's windows. Some presses are
+anonymous (Head B labels without a known presser), so they cannot be masked
+by user. In real buildings, logs start on different dates. A throwaway
+prototype (<code>PROTOTYPE_splits.html</code>, kept on branch <code>prototype/splits</code>) was
+used to push these cases through before deciding.</p>
+<h2>Options</h2>
+<ol>
+<li><strong>Random split of windows.</strong></li>
+<li>Pros: simple; balanced.</li>
+<li>Cons: training sees the future (later windows of the same days and
+     weeks). Rejected.</li>
+<li><strong>Time split only.</strong></li>
+<li>Pros: no temporal leakage.</li>
+<li>Cons: every test user and context was seen in training, so O2a and O2b
+     cannot be measured.</li>
+<li><strong>Time cut at the same share of each building's days</strong> (e.g. last 25% of
+   each building).</li>
+<li>Pros: every building contributes the same share of test data.</li>
+<li>Cons: when buildings start on different dates, one building's training
+     days fall on the same calendar dates as another's test days (season,
+     weather). The prototype shows this leak as soon as start dates differ.</li>
+<li><strong>Time cut on one calendar day for all buildings.</strong></li>
+<li>Pros: no training window is on or after any test window.</li>
+<li>Cons: buildings that joined late get few training days.</li>
+<li><strong>Person holdout with masking</strong>: hide one person's named presses from
+   training; keep the windows.</li>
+<li>Pros: tests "new occupant in a known building"; keeps housemates' data.</li>
+<li>Cons: leaks. The hidden person is still a node in every training window
+     where they are home. Their partner's presses react to them. Their
+     anonymous presses still reach Head B labels. Example from the prototype:
+     hiding one partner left 26 training days with her at home and 5 of her
+     anonymous presses in training.</li>
+<li><strong>Person holdout, dropping every training window where the person is
+   present.</strong></li>
+<li>Pros: removes the presence and anonymous-press leaks; keeps housemates'
+     solo windows.</li>
+<li>Cons: one more rule to build and explain. Left out to keep v1 simple.</li>
+<li><strong>Household holdout</strong>: hide every member of a home; drop the building's
+   training windows.</li>
+<li>Pros: no leak; in the simulator one building = one household, so it is
+     also the new-building (new deployment) test.</li>
+<li>Cons: harder than "new occupant in a known building"; throws away the
+     housemates' data.</li>
+<li><strong>(User, context) holdout</strong>: mask one user's named presses in one context
+   from training and validation; test on them after the cut.</li>
+<li>Pros: measures O2b directly.</li>
+<li>Cons: that user's anonymous presses in that context still reach Head B
+     training labels (unattributable).</li>
+</ol>
+<h2>Decision</h2>
+<ul>
+<li><strong>Time cut:</strong> one calendar day for all buildings (option 4). With 60 days:
+  training days 0–37, validation days 38–44, test days 45–59.</li>
+<li><strong>O2a:</strong> household holdout (option 7), primary. 10 of 100 houses, chosen
+  at random with a fixed seed, stratified by household kind.</li>
+<li><strong>O2b:</strong> (user, context) holdout (option 8), primary. Context = room +
+  time-of-day band.</li>
+<li><strong>Secondary:</strong> person holdout with masking (option 5) and the
+  share-of-days cut (option 3), reported only as sensitivity analyses: how
+  much the leak inflates the scores. Expected direction: higher scores than
+  the matching primary split.</li>
+</ul>
+<h2>Why</h2>
+<ul>
+<li><strong>Temporal order.</strong> Random splits of time-series data leak the future and
+  overstate accuracy; time-ordered evaluation is the standard remedy
+  [Bergmeir &amp; Benítez 2012; Kapoor &amp; Narayanan 2023]. One calendar cut also
+  removes cross-building leakage through shared weather and season.</li>
+<li><strong>Hide whole units, not rows.</strong> When rows share a group (a home), splitting
+  inside the group leaks group information into training. Holding out whole
+  groups is the usual fix [Roberts et al. 2017]. In homes, the person is not
+  independent of the household, so the household is the unit.</li>
+<li><strong>Primary splits fixed before training.</strong> Choosing a split after seeing
+  test scores is test-set selection. Declaring the leaky variants as
+  secondary in advance lets us report how much they inflate scores without
+  picking the most flattering one.</li>
+<li><strong>Validation before the cut.</strong> Model selection (hyperparameters, v1 vs
+  extension per ADR-0002) uses days 38–44; the test days are used once.</li>
+</ul>
+<h2>Evidence</h2>
+<p>Argued, not tested. The prototype checks the leak arguments on toy data
+(branch <code>prototype/splits</code>). The leakage check in code (#10) enforces the
+primary splits on every run.</p>
+<h2>Consequences</h2>
+<ul>
+<li><strong>Easier:</strong> O1, O2a and O2b each have a clean test set; the household
+  holdout is a choice of building files (D21).</li>
+<li><strong>Harder:</strong> "new occupant in a known building" is measured only by the
+  secondary (leaky) split. This supersedes D11's plan to test it as a primary
+  result. Option 6 can be added later as an extension if a reviewer asks.</li>
+<li><strong>Known limitation:</strong> anonymous presses by a user in a held-out context
+  stay in Head B training labels. Report their count with the results.</li>
+<li><strong>Named held-out presses</strong> are removed from Head A labels, Head B labels
+  and the input state of later training windows (D96, added 2026-12-18 after
+  the masked press was found to still set the device setpoint input). After
+  a turn-off the room temperature keeps a fading trace past the 60 min margin.</li>
+<li><strong>Context definition</strong> (room + time band) is revisited when S2 (#7) adds
+  activities.</li>
+<li><strong>Every run</strong> stores its split settings (cut day, validation days, seed,
+  held-out houses, held-out pairs) with its results.</li>
+<li><strong>Affects:</strong> design spec §5 (Data pipeline), §6 (Evaluation), §7 (Checks);
+  issue #10 (implementation and leakage check).</li>
+</ul>
+<h2>Details</h2>
+<ul>
+<li>Time bands: night 00–06, morning 06–12, afternoon 12–18, evening 18–24.</li>
+<li>O2b pairs: for a random 20% of users outside held-out houses, one context
+  each, chosen (fixed seed) among the contexts in which they pressed during
+  training days. Pairs with no test presses are reported, not replaced.</li>
+<li>Household strata: proportional to the household kinds in the 100-house run
+  (45 single, 25 couple, 14 family, 12 flatmates, 4 single parent), at least
+  one house per kind with ≥ 10 houses.</li>
+<li>Leakage check: fails on the primary splits if a held-out house appears in
+  training or validation, a held-out (user, context) appears in training or
+  validation labels, or a training window falls on or after the validation
+  start. For secondary splits it reports the leak counts instead of failing.</li>
+</ul>
+<h2>References</h2>
+<p>Verify each reference before citing it in a paper.</p>
+<ul>
+<li>Bergmeir, C., Benítez, J. M. On the use of cross-validation for time series
+  predictor evaluation. <em>Information Sciences</em>, 2012.</li>
+<li>Roberts, D. R. et al. Cross-validation strategies for data with temporal,
+  spatial, hierarchical, or phylogenetic structure. <em>Ecography</em>, 2017.</li>
+<li>Kapoor, S., Narayanan, A. Leakage and the reproducibility crisis in
+  machine-learning-based science. <em>Patterns</em>, 2023.</li>
+</ul></body></html>

@@ -1,0 +1,814 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Decision log</title>
+<style>body{font:17px/1.6 Georgia,serif;max-width:46rem;margin:2rem auto;padding:0 1rem;color:#222}
+table{border-collapse:collapse;font-size:14px}td,th{border:1px solid #ccc;padding:.3rem .5rem;vertical-align:top}
+code{font-size:.9em}pre{overflow-x:auto;background:#f5f5f5;padding:.6rem}</style></head>
+<body><p><a href="../">← Back to the paper</a></p><h1>Decision log</h1>
+<p>Started 2026-11-02 (session: simulator S1, roadmap, presentation UI).</p>
+<p>What was decided, when, why, and what exists now. Detailed
+requirements live in <code>docs/superpowers/specs/2026-11-02-simulator-requirements.md</code>;
+this file is the <strong>decision log</strong>.</p>
+<p>Every new decision is appended to the matching table with the next <code>D</code> number
+and the date it was made. Past rows are never edited: a changed decision gets a
+new row that says which one it supersedes.</p>
+<h2>Decisions</h2>
+<h3>Simulator</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Date</th>
+<th>Decision</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>2026-11-02</td>
+<td>Grow the v0 <code>sim.py</code> into a versioned simulator (S1–S6) instead of starting over</td>
+<td>v0 already had the right event model; versions keep each step small and testable</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>2026-11-02</td>
+<td>Simulator output = <strong>SQLite</strong> (<code>sim.db</code>), timestamps = <strong>ISO 8601</strong> text</td>
+<td>Queryable per building/week without loading everything; stdlib only; ISO matches Home Assistant and converts to epoch in each module</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>2026-11-02</td>
+<td><strong>Variable but reproducible</strong>: people drawn from distributions, every draw from a seeded RNG, <strong>one RNG per building</strong> seeded from <code>(SEED, building_id)</code></td>
+<td>Human variability without losing reproducibility; adding building N never changes buildings 1..N-1 (invariant I9)</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>2026-11-02</td>
+<td><strong>One engine, building = config</strong>; houses first, then 3–4 offices (S6)</td>
+<td>House has fewer conflicts and matches the first real site; offices reuse everything except layout and occupants</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>2026-11-02</td>
+<td>Behaviours, activities, environment and invariants written as <strong>versioned requirement lists</strong> (B1–B17, A, E1–E8, I1–I12)</td>
+<td>User asked to register every decision and develop it along versions</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>2026-11-02</td>
+<td>Ground numbers in sources: <strong>HETUS</strong> time-use data (no Portugal: use closest countries, state as limitation), Markov occupancy [Page 2008], <strong>met</strong> rates (ASHRAE 55), alliesthesia [de Dear 2011]</td>
+<td>Accuracy comes from sources, not invention; realism against a specific building comes from calibration (#17)</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>2026-11-02</td>
+<td>Added by user: <strong>sun position</strong> (solar gain + radiant warmth), <strong>outdoor carryover</strong> (run / cold walk changes sensation on arrival), <strong>bath/shower</strong> (heats bathroom, warm sensation afterwards)</td>
+<td>Real effects, invisible to sensors; the GNN can learn them via <code>min_since_arrival</code> and context</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>2026-11-02</td>
+<td>Houses use <strong>Portuguese typology T0–T3</strong>; household kinds per typology (single, couple, family, single parent, flatmates); <strong>roles</strong> decide person type and bedroom (partners share, children never with adults)</td>
+<td>Mix of conflict-free and shared homes; realistic sleeping arrangements</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>2026-11-02</td>
+<td>Bathroom modelled <strong>without AC</strong>; kitchen <strong>with AC</strong></td>
+<td>Matches the user's house</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>2026-11-02</td>
+<td><strong>100 houses</strong> for experiments (15 for dev runs)</td>
+<td>15 houses ≈ 29 people: holdouts of ~6 people are noise. 100 houses ≈ 179 people, 55 shared homes, ~35 cold-start people at 20% holdout</td>
+</tr>
+<tr>
+<td>D11</td>
+<td>2026-11-02</td>
+<td>Cold-start holdout uses <strong>both</strong> tests: new person in a known building, new person in a new building</td>
+<td>Different generalisation questions</td>
+</tr>
+<tr>
+<td>D12</td>
+<td>2026-11-02</td>
+<td>Loop order: <strong>houses outer, time inner</strong></td>
+<td>Houses never interact; one self-contained <code>simulate_house()</code> per house</td>
+</tr>
+<tr>
+<td>D13</td>
+<td>2026-11-02</td>
+<td>Insert every event; <strong>commit once per house</strong></td>
+<td>Per-row commits would sync the disk millions of times</td>
+</tr>
+<tr>
+<td>D14</td>
+<td>2026-11-02</td>
+<td><strong>HVAC usage styles</strong> per person, moved into S1 (B11): <code>leave_on</code>, <code>off_on_leave</code>, <code>until_comfortable</code></td>
+<td>User: people turn HVAC on/off, even alone; "on until the room is comfortable" is a real pattern</td>
+</tr>
+<tr>
+<td>D15</td>
+<td>2026-11-02</td>
+<td>Turn-off = press with <code>value NULL</code>; <strong>not a label</strong> for Head A/B yet</td>
+<td>Carries no setpoint. Open question: should Head B learn an "off" target?</td>
+</tr>
+<tr>
+<td>D16</td>
+<td>2026-11-02</td>
+<td>All knobs in <strong><code>knobs.py</code></strong>; UI overrides knobs only for exploratory runs</td>
+<td>One place to tune; papers use scripted runs only</td>
+</tr>
+<tr>
+<td>D17</td>
+<td>2026-11-02</td>
+<td>Each <code>sim.db</code> will carry a <strong><code>meta</code> table</strong> (seed, knobs, git hash)</td>
+<td>Any database, including UI runs, traceable to its settings</td>
+</tr>
+<tr>
+<td>D18</td>
+<td>2026-11-02</td>
+<td>Presses/day rates (~8/person/day) are <strong>placeholders</strong> until real HA logs (#18) calibrate <code>p_override</code>, <code>comfortable_band</code>, style weights</td>
+<td>No source yet for press frequency</td>
+</tr>
+<tr>
+<td>D71</td>
+<td>2026-12-17</td>
+<td>S2 <strong>profile = person type</strong> (spec §4 "profile (role)"): <code>PROFILE</code> offset retired +1 °C, child −1 °C, others 0; <code>mu*_u = pref_mean + w_profile * profile_u + N(0, pref_sd)</code>, <code>w_profile = 1</code>. ADR-0004 (proposed)</td>
+<td>Minimum the spec names; already drawn; observable at onboarding in a real building. Offsets are placeholders [Schellen 2010, Teli 2012]</td>
+</tr>
+<tr>
+<td>D72</td>
+<td>2026-12-17</td>
+<td>Preference noise stays <strong>additive with fixed <code>pref_sd</code></strong> (not variance-preserving)</td>
+<td>Spec formula as written; keeps the part no profile can predict fixed across a <code>w_profile</code> sweep</td>
+</tr>
+<tr>
+<td>D73</td>
+<td>2026-12-17</td>
+<td><strong>Activities</strong>: relax, eating, cooking, study, cleaning, exercise (+ sleep when asleep), met from the A table; a new one every <code>activity_block = 30</code> min while awake at home, one weight table for everyone, in the room the person is in (no room movement until S3); own RNG stream per house</td>
+<td>Smallest schedule that gives contexts with different met; own stream keeps press draws unchanged when activities change. HETUS time-of-day weights later</td>
+</tr>
+<tr>
+<td>D74</td>
+<td>2026-12-17</td>
+<td><strong>B6 shift</strong> = <code>w_shared * (−met_slope * (met − 1)) + N(0, activity_dev_sd)</code>, <code>met_slope = 2 °C/met</code>, <code>w_shared = 1</code>, <code>activity_dev_sd = 0.5</code>. ADR-0004</td>
+<td>Linear in met, one knob to calibrate; additive deviation so <code>w_shared = 0</code> removes only the transferable part. PMV needs clothing/air speed (S4)</td>
+</tr>
+<tr>
+<td>D75</td>
+<td>2026-12-17</td>
+<td><strong>B9 noisy press</strong>: with <code>p_overshoot = 0.2</code> add uniform 1–3 °C toward the needed direction, then round to <code>press_step = 0.5</code>. Recorded value goes to <code>events</code>, latent to <code>truth_press</code>. ADR-0005 (proposed)</td>
+<td>The two effects B9 names; overshoot creates the "set back" press</td>
+</tr>
+<tr>
+<td>D76</td>
+<td>2026-12-17</td>
+<td>Press rule: <strong>wait while the HVAC drives the room to or past the target</strong>; replaces S1 <code>setpoint != mu</code></td>
+<td>With noisy values the setpoint rarely equals the target, so the S1 rule re-pressed every cooldown. Lowers the control rate from 7.3 (S1) to 6.0 presses/person/day</td>
+</tr>
+<tr>
+<td>D77</td>
+<td>2026-12-17</td>
+<td>Schema: <code>events.activity</code> column + kind <code>activity</code> (value = met, observable via calendar/camera); <code>truth.profile</code>; hidden <code>truth_activity</code> (per-user shift) and <code>truth_press</code> (event rowid, presser, activity, latent) for <strong>every</strong> press</td>
+<td>Activity is context the model may see; latent and presser of anonymous presses kept for evaluation (resolves the D64 upper bound once splits use it)</td>
+</tr>
+<tr>
+<td>D78</td>
+<td>2026-12-17</td>
+<td><strong>I10</strong> checked on the generator, not the run: over 2000 houses, eta² (R² of a one-hot fit) of <code>mu*</code> on type and of shift on activity must be &lt; 0.01 with <code>w_profile = w_shared = 0</code> and &gt; 0.05 with them on</td>
+<td>A run of 179 people has null eta² ≈ 0.02 ± chance, too noisy for a fixed tolerance; 3600 people gives ≈ 0.001</td>
+</tr>
+<tr>
+<td>D79</td>
+<td>2026-12-17</td>
+<td>I3 upper/lower bound = extreme <strong>recorded setpoints</strong> (and <code>t_out</code>, <code>t_start</code>), not <code>max(mu)</code></td>
+<td>Overshoot and activity shifts set the room outside <code>[t_out, max mu]</code> legitimately</td>
+</tr>
+</tbody>
+</table>
+<h3>Builder</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Date</th>
+<th>Decision</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D19</td>
+<td>2026-11-02</td>
+<td><strong>Global user index</strong> across all buildings (<code>user_index()</code>), from observable events</td>
+<td>Bug: per-building indexing made user 0 of every house share one embedding row</td>
+</tr>
+<tr>
+<td>D20</td>
+<td>2026-11-02</td>
+<td>Builder walks events with pointers, O(events + windows)</td>
+<td>Old re-scan was O(windows × events): hours for 100 houses</td>
+</tr>
+<tr>
+<td>D21</td>
+<td>2026-11-02</td>
+<td><strong>One snapshot file per building</strong> (<code>snapshots/b&lt;id&gt;.pt</code>)</td>
+<td>~576k snapshots don't fit in RAM; building holdouts become a choice of files</td>
+</tr>
+<tr>
+<td>D22</td>
+<td>2026-11-02</td>
+<td>Keep <strong>every window with someone home</strong>; training filters to labelled ones</td>
+<td>Proactivity evaluation needs unlabelled windows too</td>
+</tr>
+<tr>
+<td>D23</td>
+<td>2026-11-02</td>
+<td>One clock for all buildings (first event in the db)</td>
+<td><code>t</code> means the same time everywhere</td>
+</tr>
+<tr>
+<td>D60</td>
+<td>2026-12-03</td>
+<td>Presence <strong><code>confidence</code> stays out of v1</strong>: <code>located_in</code> keeps only <code>min_since_arrival</code>. The confidence edge attribute moves to the uncertain-sensing extension (#6); #9 keeps only the unknown row</td>
+<td>Constant 1.0 until S3 carries no information; under ADR-0002 (D39) it is an extension measured against the frozen v1, not part of it. S3 may still simulate presence errors: v1 sees noisy presence as is</td>
+</tr>
+<tr>
+<td>D61</td>
+<td>2026-12-03</td>
+<td><strong>Unknown user = row 0</strong> of the ID embedding; known users take rows 1..N in <code>user_index()</code> (<code>nn.Embedding(N + 1, d)</code>)</td>
+<td>User's choice: one fixed index for "unknown" whatever N is. Shifts every existing id by one, so <code>snapshots/</code> must be rebuilt</td>
+</tr>
+<tr>
+<td>D62</td>
+<td>2026-12-03</td>
+<td>Snapshots always store the <strong>true global id</strong> in <code>n_id</code>. Swapping a known user for unknown (row 0) happens <strong>at training/evaluation time</strong> (held-out houses, k-shot curve, random ID dropout so row 0 gets trained), in #10/#11. The builder writes 0 only for people the sensors cannot identify (none in S1)</td>
+<td>Row 0 only learns if training shows it; splits, seeds and the k-shot curve change without rebuilding 2.8 GB; the leakage check (D59) needs true ids; O2b hides a context, not the identity</td>
+</tr>
+<tr>
+<td>D95</td>
+<td>2026-12-18</td>
+<td><strong>One user node per (person, window)</strong> (was one per stay). A person in several rooms during the window gets <strong>one <code>located_in</code> edge per room</strong> (<code>min_since_arrival</code> from the stay that covers <code>t0</code>, 0 for a room entered inside the window); <strong>occupancy counts distinct people per room</strong>; Head A labels attach to that one node (the device gives the room). <code>build.check</code> asserts no person twice per window; <code>test_leaks.py::test_one_node_per_person</code></td>
+<td>Bug (math-formulation §10 item 8): a room change inside a window (waking: bedroom → hub) gave two nodes with the same ID, double occupancy, and the label on whichever room sorted last; 308 of 4441 windows of house 10. Edges to every room keep what <code>located_in</code> already meant ("present at some moment of the window") and use only the existing edge feature; "room with most time" or "room at <code>t1</code>" would need a new rule and drop presence the model sees today. No presence-fraction feature added (v1 frozen features)</td>
+</tr>
+</tbody>
+</table>
+<h3>Roadmap</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Date</th>
+<th>Decision</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D24</td>
+<td>2026-11-02</td>
+<td>P1 (baseline paper) submission target <strong>2027-05-14</strong>; full-time pace; PhD ends 2028, development finishes ~mid-2028</td>
+</tr>
+<tr>
+<td>D25</td>
+<td>2026-11-02</td>
+<td>Simulator versions get issues: S1 #28 (closed), S2 = #7, S3 = #8, S4 #29, S5 #30, S6 #31; P1 writing #32; P1 poster #33</td>
+</tr>
+<tr>
+<td>D26</td>
+<td>2026-11-02</td>
+<td>Every project item has start/target dates; every paper milestone has a due date (2027-05-14 → 2028-06-30)</td>
+</tr>
+<tr>
+<td>D27</td>
+<td>2026-11-02</td>
+<td>Ethics submission (#14) first: approval time is the main risk to real data in P1</td>
+</tr>
+</tbody>
+</table>
+<h3>Presentation UI (S5)</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Date</th>
+<th>Decision</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D28</td>
+<td>2026-11-02</td>
+<td><strong>Vue 3 from CDN</strong> + <strong>Python stdlib backend</strong>, no build step</td>
+<td>Flexibility over Streamlit; nothing to install for the frontend</td>
+</tr>
+<tr>
+<td>D29</td>
+<td>2026-11-02</td>
+<td><strong>Premium, academic</strong> look: serif typography, restrained palette, figure-like charts, light and dark themes</td>
+<td>User request</td>
+</tr>
+<tr>
+<td>D30</td>
+<td>2026-11-02</td>
+<td>The UI is the <strong>P1 presentation as a live poster</strong>: every development phase, its <em>how</em> and <em>why</em>, with embedded live demos</td>
+<td>User idea: one artefact that explains and demonstrates</td>
+</tr>
+<tr>
+<td>D31</td>
+<td>2026-11-02</td>
+<td>Audience: <strong>supervisors / committee</strong>; shape: <strong>scrolling story</strong>; language: <strong>English</strong></td>
+<td>Technical depth first</td>
+</tr>
+<tr>
+<td>D32</td>
+<td>2026-11-02</td>
+<td><em>Why</em> panels render ADRs and spec sections directly</td>
+<td>Single source of truth: poster cannot drift from registered decisions</td>
+</tr>
+<tr>
+<td>D33</td>
+<td>2026-11-02</td>
+<td>Two modes: <strong>live</strong> (backend, Run button) and <strong>static export</strong> (precomputed JSON, hostable)</td>
+<td>Present live, share afterwards</td>
+</tr>
+<tr>
+<td>D34</td>
+<td>2026-11-02</td>
+<td>Built in two steps: skeleton + demos now (#30), poster content during P1 writing (#33)</td>
+<td>Demos help debug S2/S3; results exist only after #13</td>
+</tr>
+<tr>
+<td>D35</td>
+<td>2026-11-02</td>
+<td>Poster includes the <strong>concept architecture</strong> of the solution</td>
+<td>User request</td>
+</tr>
+<tr>
+<td>D40</td>
+<td>2026-11-02</td>
+<td>Poster hosted on <code>rafaeldpsilva.github.io</code>; GitHub Action <code>deploy-poster.yml</code> copies <code>ui/index.html</code> there on every push to <code>main</code> that changes it</td>
+<td>Public link for supervisors without manual copying; thesis repo stays the single source</td>
+</tr>
+<tr>
+<td>D41</td>
+<td>2026-11-16</td>
+<td>Charts and graph drawn with <strong>D3 v7</strong> (CDN)</td>
+<td>One library for timeline and graph; fine control for the figure-like look. Spec left the library open</td>
+</tr>
+<tr>
+<td>D42</td>
+<td>2026-11-16</td>
+<td>UI Run writes <strong><code>ui.db</code></strong>; <code>sim.db</code> comes only from scripted runs</td>
+<td>A UI run must never overwrite the experiment database (D16)</td>
+</tr>
+<tr>
+<td>D43</td>
+<td>2026-11-16</td>
+<td>UI runs call <code>sim.py</code> as a <strong>subprocess</strong> with <code>--knobs</code> (JSON overrides) and <code>--out</code></td>
+<td>Overrides never leak into the server's <code>KNOBS</code>; the same CLI serves scripted sweeps</td>
+</tr>
+<tr>
+<td>D44</td>
+<td>2026-11-16</td>
+<td><code>meta</code> = key/value table: <code>seed</code>, <code>knobs</code> (JSON, after overrides), <code>n_houses</code>, <code>n_days</code>, <code>git_hash</code>, <code>git_dirty</code>, <code>created</code></td>
+<td>Implements D17: any db traceable to its exact settings and code</td>
+</tr>
+<tr>
+<td>D45</td>
+<td>2026-11-16</td>
+<td>Graph demo builds snapshots <strong>on the fly</strong> for one building with <code>build.py</code>, cached in memory; never reads <code>snapshots/</code></td>
+<td>Shows exactly what the GNN sees; ~1 s per building; 2.8 GB of <code>.pt</code> files not needed</td>
+</tr>
+<tr>
+<td>D46</td>
+<td>2026-11-16</td>
+<td>Server binds <code>127.0.0.1</code>; <code>db</code> parameter whitelisted (<code>sim</code>, <code>ui</code>); UI runs capped (≤ 10 houses, ≤ 14 days)</td>
+<td>Local tool: no arbitrary file reads, no runaway runs</td>
+</tr>
+<tr>
+<td>D47</td>
+<td>2026-11-16</td>
+<td>Room colours: 5 validated categorical slots for rooms with AC (fixed per room name, living = studio); <strong>bathroom grey</strong>; rooms also labelled directly, with tooltips and a presses table</td>
+<td>No 6-colour set passes all-pairs colour-blind checks; the bathroom has no AC, so colour goes to rooms a person controls</td>
+</tr>
+<tr>
+<td>D48</td>
+<td>2026-11-16</td>
+<td>Static export = <code>python server.py --export</code>: <strong>4 houses × 2 days</strong> of a default-knob <code>ui.db</code> → <code>ui/data/*.json</code> (~600 KB), committed; page falls back to these files when no server answers</td>
+<td>Poster works on Pages without a backend (D33); small enough for git</td>
+</tr>
+<tr>
+<td>D49</td>
+<td>2026-11-16</td>
+<td><code>deploy-poster.yml</code> also copies <code>ui/data/</code> and triggers on its changes (extends D40)</td>
+<td>Static demos need their data next to <code>index.html</code></td>
+</tr>
+<tr>
+<td>D50</td>
+<td>2026-11-16</td>
+<td>Poster §3 written now (ahead of #33): argument, interactive schema (Figure 2), “left out on purpose” table. Schema mirrors <strong><code>build.py</code></strong>, not the design spec: label = <code>user -prefers-&gt; device</code> (Head A) + <code>device.y</code> (Head B), where the spec still says <code>user -interacts_with-&gt; actuator</code>; planned types (activity, camera) dashed</td>
+<td>User request; the poster must show what the GNN actually receives. Spec drift left for a separate update</td>
+</tr>
+<tr>
+<td>D52</td>
+<td>2026-11-18</td>
+<td>Poster legibility: <strong>14px minimum text</strong> (was 10–13px) and darker <code>--muted</code>/<code>--plan</code> in both themes</td>
+<td>Small, low-contrast labels and legends made the poster hard to read at a glance</td>
+</tr>
+<tr>
+<td>D53</td>
+<td>2026-11-18</td>
+<td>Removed the poster's "Exploration only… (D16)… writes <code>ui.db</code>, never <code>sim.db</code>" note under the Knobs heading</td>
+<td>Reads as a footnote, not content; the <code>ui.db</code> vs <code>sim.db</code> split is already in D42 and the run metadata line shows the database name</td>
+</tr>
+<tr>
+<td>D85</td>
+<td>2026-12-18</td>
+<td>Poster brought up to date with S2 and the model work (D54–D83): Simulator S2 (profile, activities, noisy presses; ADR-0004/0005 links); hidden truth adds <code>truth_activity</code>/<code>truth_press</code>; logs add <code>people</code> and activity events; <strong>Splits</strong> and <strong>Head A</strong> marked built; encoder = 2 GATv2 layers, 32 per node, ID embedding + user features, row 0 for unknown; schema: user node carries met/activity/type, <strong>activity node removed</strong> and listed under “Left out on purpose”; presence confidence moved to the extension (D60). Knob panel gains <em>Preference structure</em> and <em>Noisy presses</em> groups. Figure 4 shows each person's activity (<code>server.py</code> graph API returns met/activity/type). Static data re-exported from an S2 <code>ui.db</code></td>
+<td>Poster said S1 and showed activity as a planned node after D82 made it a user feature; supervisors see the public copy (D40). No result numbers on the poster yet: §6–§8 stay pending until the frozen v1 (D34)</td>
+</tr>
+<tr>
+<td>D86</td>
+<td>2026-12-18</td>
+<td>The live paper is <strong>self-contained for public readers</strong>: the Pages workflow renders <code>docs/</code> (ADRs, decisions, specs, research; not <code>docs/agents</code>) to HTML with <code>ui/render_docs.py</code> and rewrites <code>../docs/*.md</code> links; links to the private <code>graph-phd</code> issues are removed from the page. UX review fixes (progressive disclosure, static-mode §4, a11y, meta) applied in the same pass</td>
+<td><code>graph-phd</code> is private, so issue and <code>../docs</code> links were 404 on Pages; Pages serves <code>.md</code> raw, so docs are rendered to HTML</td>
+</tr>
+<tr>
+<td>D87</td>
+<td>2026-12-18</td>
+<td>Live paper writing rule: <strong>plain prose first, technical layer collapsed</strong>. Every Fig 1/Fig 2 panel opens with a short paragraph (<code>summary</code>) and keeps where/how/why/refs in a closed "Technical details"; legends merge into captions; tables and bullet fragments become prose with depth in <code>&lt;details&gt;</code>; figures open with no block selected</td>
+<td>The reviewed page was still dense: telegraphic How/Why bullets and code names made readers cross-match fragments; prose reads in one pass and nothing is deleted</td>
+</tr>
+<tr>
+<td>D88</td>
+<td>2026-12-18</td>
+<td>Live paper layout and content pass after the author's and a reader-test review (refines D87): <strong>type scale of body 18px / small 15px / two heading sizes</strong> and three colours (ink, muted for controls only, accent for links and numbers); one hairline between sections; section number on the heading line; ledes as normal opening paragraphs; captions of 1–2 sentences; panel collapsed layer holds only facts not in the prose ("Specifics and sources"); Notation moved to an appendix; §7–§9 merged into "Status and next steps" with the extensions; results quoted from the current S2 Head A baseline (<code>runs/20261218-152112</code>: 0.46 °C seen, 0.89 °C unseen) with data scope; Encoder and Builder marked built</td>
+<td>Reader confusion came from mixed sizes and colours, grey ledes that hid meaning, long captions, panels repeating their prose, and a result without its data or model; D83's 0.44 was superseded by the Model-section D85</td>
+</tr>
+<tr>
+<td>D90</td>
+<td>2026-12-18</td>
+<td>Live paper: <strong>prose = what a paper would say</strong>; how-to-use lines go in <code>.ui-hint</code> inside the interactive panel. Plain definitions at first use for graph/ML terms (node, edge, GNN, embedding, label, loss, splits) and building terms (setpoint, press, HVAC, met, override, tolerance), linked to a right <strong>Terms rail</strong> fed by the <code>#notation</code> appendix. Figures drawn at display width (text ≥ 14 px), one tinted <code>.play</code> plane for every interactive part, one radius, each expander one box, knobs in wrapping groups; two-column blocks in §1 and §3. §6 shows the D89 baselines, including that the per-activity lookup beats the model on seen people</td>
+<td>Reviews by a visual designer, a reader new to graphs and one new to buildings found terms used before definition, a missing motivation, tiny figure text and nested boxes; the result needs a scale and must not overclaim</td>
+</tr>
+<tr>
+<td>D91</td>
+<td>2026-12-18</td>
+<td>Mobile live paper (<code>≤ 760px</code>, CSS-first in <code>ui/index.html</code>): replace inline <code>nav.topbar</code> links with a 52px bar showing the current section and a 44×44px hamburger button (<code>aria-expanded</code>, <code>aria-controls="mobile-menu"</code>) opening a sheet with chapters (§1–§7, reusing <code>sections</code>), Terms link, and theme toggle (Escape closes and restores focus, focus moves to first link on open, closes on link click or resize <code>&gt; 760px</code>, respects <code>prefers-reduced-motion</code>). Touch &amp; overflow fixes: <code>≥ 44px</code> tap targets, <code>16px</code> input/select font-size, full-width stacked <code>§5</code> player slider, larger faders (<code>44×96px</code>, <code>touch-action: none</code> when enabled) and SVG edge/press hit areas (<code>22px</code> / <code>r=20</code> on coarse pointers), <code>pointercancel</code> + <code>setPointerCapture</code> in <code>dialDrag</code>, <code>touch-action: auto</code> on disabled dials, bottom-docked <code>#tip</code> and <code>&lt;abbr data-tip&gt;</code> on phones, tap tooltips for <code>§5</code> person nodes, <code>footer .cite { min-width: 0; max-width: 100%; }</code>, and <code>overscroll-behavior-x: contain</code> on <code>.figure-frame</code>. Desktop/tablet unchanged</td>
+<td>At 375px wide the inline topbar crowded out the section title, faders/controls had small touch targets, inline/chart tooltips could clip or be covered by a finger, and opening BibTeX overflowed the page to 749px; verified in headless Chrome at 375×812, 900×800, and 1440×900 with zero overflow and zero console errors</td>
+</tr>
+<tr>
+<td>D92</td>
+<td>2026-12-18</td>
+<td>Style <code>#notation</code> (<code>§A Notation &amp; terms</code>) as a distinct reference appendix (CSS-only, HTML unchanged so the right Terms rail still parses <code>#notation dt</code>): double top rule, small-caps <code>Appendix</code> kicker, muted <code>--fs-small</code> intro, and <code>.glossary</code> inside a <code>--card</code> bordered sheet with ruled rows, fixed <code>minmax(160px, 210px) 1fr</code> columns (single column on <code>≤ 600px</code>), and <code>--accent</code> term labels. Also remove the border on <code>.topbar .menu-btn</code> (keep <code>44×44px</code> hit area and <code>:focus-visible</code> ring)</td>
+<td>User asked to set Notation &amp; terms apart from the main paper and remove the menu button outline; <code>--card</code> distinguishes it from prose (<code>--paper</code>) and interactive panels (<code>--surface</code>) using existing variables</td>
+</tr>
+<tr>
+<td>D93</td>
+<td>2026-12-18</td>
+<td>Mobile menu (<code>#mobile-menu</code>): move <code>Terms</code> (<code>A Terms</code>) into the main sections list alongside <code>1</code>–<code>7</code> (reusing <code>sections</code>, no duplicate link) and replace the text theme toggle with a borderless <code>44×44px</code> sun/moon icon button (<code>.theme-icon</code>, right-aligned with <code>aria-label</code> and <code>title</code>)</td>
+<td>User request; cleaner, single-list navigation and compact icon toggle matching the borderless menu button</td>
+</tr>
+<tr>
+<td>D94</td>
+<td>2026-12-18</td>
+<td>Phones (<code>≤ 600px</code>): <strong>Fig 3 (one house, one day) is drawn at the frame width</strong> instead of 828px with sideways scroll; ticks every 6 h, the sideways hint hidden for it, redrawn when the width changes, and its hover layer takes <code>touch-action: pan-y</code> so a sideways finger drag scrubs the crosshair. Figs 1, 2 and 4 keep the D90 rule (828px, 14px text, sideways scroll)</td>
+<td>Its time axis is linear, so it shrinks without losing text size and shows the whole day with its axis at 375px; Figs 1, 2 and 4 are fixed box layouts that would need a separate phone layout, and their content is also reachable by tapping a block (Figs 1–2)</td>
+</tr>
+<tr>
+<td>D97</td>
+<td>2026-12-18</td>
+<td>Phones (<code>≤ 600px</code>): <strong>Fig 1 (concept architecture) becomes a top-to-bottom flow</strong> (supersedes D94 for Fig 1): the five stage columns stack as labelled groups of full-width tappable cards, linked by down arrows (the stage arrow carries its edge label, e.g. "same log format"); the closed loop (decision → real buildings) and the truth → evaluation link run as side rails with their labels near the route ends; a card's description opens inline under it. Built from the same <code>ARCH</code> nodes and edges as the desktop SVG, and the description markup is one shared <code>fig-detail</code> component</td>
+<td>Five columns of boxes cannot shrink to 375px with 14px text; the stages already read in order, so a vertical stack keeps the order and every label without sideways scrolling, and opening the description under the tapped card keeps it in view</td>
+</tr>
+<tr>
+<td>D98</td>
+<td>2026-12-18</td>
+<td>Phones: <strong>Fig 2 (node and edge kinds) becomes a vertical schema tree</strong> (supersedes D94 for Fig 2): user → located_in → space at the top, then a bus off the space with <code>in</code>/<code>installed_in</code> arrows into the sensor, camera and device cards, actuator under the device via <code>acts_on</code>; <code>adjacent_to</code> sits beside the space as a self-loop, and the label-only <code>prefers</code> edge is a dashed accent rail from the user down to the device. Every node and edge is a ≥ 44px button opening the same description as on desktop, under its row. Rows come from one list (<code>SCHEMA_ROWS</code>) over the existing node and edge data</td>
+<td>The schema is a small tree hanging off the space, so it reads top to bottom with no crossing lines; keeping <code>prefers</code> as a separate dashed rail preserves the point the figure makes (label, never input)</td>
+</tr>
+<tr>
+<td>D99</td>
+<td>2026-12-18</td>
+<td>Phones: <strong>Fig 4 (one house as the model sees it) is drawn at the frame width as one row band per room</strong> (supersedes D94 for Fig 4): people on the left by their room, the room box in the middle, its sensor, device and actuators to the right, adjacency as nested brackets on the room boxes' left edge; values sit beside their symbols. The SVG is at least 341px wide; the player (Play/Pause, slider, time) sticks to the bottom of the screen while the figure is in view. Same <code>drawGraph</code>/<code>updateGraph</code>, with one layout object switching the positions; the desktop positions are unchanged</td>
+<td>Rooms are the unit people compare, so stacking them keeps each room's people, readings and press together at 14px; a sticky player lets the day be played while looking at the graph rather than scrolling back to the controls</td>
+</tr>
+<tr>
+<td>D100</td>
+<td>2026-12-18</td>
+<td><strong>Motion only where it explains</strong> (all figure sizes): Fig 1 edges draw in the order data flows (desktop: by x; phone: the flow builds top to bottom, once), Fig 2 edges draw in once, Fig 4 sensor temperatures glide to the next window's reading and a device that was pressed in that window pulses once. Web Animations API and d3 transitions only, triggered once by IntersectionObserver, transform/opacity only, ≤ 450ms per step (≤ 1.7s for a sequence), never looping, and skipped entirely under <code>prefers-reduced-motion</code> (existing <code>motion()</code>). Rejected: section reveal on scroll (delays reading, explains nothing) and an animated conflict resolution (Head B is not built, so it would show invented data)</td>
+<td>Drawing the arrows in data order shows direction and order; the glide and pulse make the change between windows visible, where a jump hides which value moved and which press caused it</td>
+</tr>
+<tr>
+<td>D101</td>
+<td>2026-12-18</td>
+<td><strong>Equations in the live paper</strong>: two collapsed <code>details.disclose</code> blocks, "The simulator in equations" (§4: μ*, activity shift, target τ, press rule, recorded value v) and "Head A and the recovery error in equations" (§6: Head A, Gaussian NLL, R, the cold-start floor σ_c√(2/π) ≈ 0.89 °C, overshoot bias 0.4ζ), taken from <code>docs/research/math-formulation.md</code>. Rendered with KaTeX 0.16.11 from jsDelivr (same CDN as d3) inside <code>v-pre</code> blocks; one relation per display line so every equation fits 375px. Splits and graph formulas wait until the D95/D96 fixes settle</td>
+<td>Readers who want the precise model get it next to the prose without breaking it for those who don't (collapsed, as the paper's appendix would be); <code>v-pre</code> keeps Vue from re-rendering over KaTeX; hand-written MathML would be far longer for the same result</td>
+</tr>
+</tbody>
+</table>
+<h3>Model</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Date</th>
+<th>Decision</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D38</td>
+<td>2026-11-02</td>
+<td>Head A predicts preference as <strong>regression <code>(mu, sigma)</code></strong> with Gaussian NLL, not classification. ADR-0001 accepted, #1 closed</td>
+<td>Fits setpoint labels; sigma serves Head B weighting, cold start and the energy band. Argued, not tested: calibration and cold-start checks pending</td>
+</tr>
+<tr>
+<td>D67</td>
+<td>2026-12-17</td>
+<td><code>HeadA</code> (user-written, <code>encode.py</code>): <code>MLP([3h, h, 2], norm=None)</code> on <code>[h_u, h_d, h_room(d)]</code> -&gt; <code>(mu, exp(log_sigma))</code></td>
+<td>Batch norm fails on one-label batches and makes one label's <code>mu</code> depend on the others in the batch</td>
+</tr>
+<tr>
+<td>D68</td>
+<td>2026-12-17</td>
+<td>Head A training (<code>train_a.py</code>): labels <strong>standardized</strong> with the training mean/std (the MLP predicts in std units); <code>min_since_arrival</code> fed as <strong>log1p</strong>; Adam lr 1e-3, batch 64 windows, <strong>ID dropout 0.1</strong> to row 0, early stop on <strong>validation NLL</strong> (patience 5)</td>
+<td>Raw minutes run to thousands and setpoints sit near 21, far from a fresh MLP's output near 0; ID dropout is how row 0 gets trained (D62)</td>
+</tr>
+<tr>
+<td>D69</td>
+<td>2026-12-17</td>
+<td>Recovery check = validation labels where <strong>no other person is in the device's room</strong>, per-user <strong>median</strong> <code>mu</code> vs hidden <code>mu*</code>, passes at <strong>MAE &lt;= 0.5 °C</strong>. Sigma check = mean sigma on held-out houses with ids -&gt; row 0 <strong>&gt;</strong> mean sigma of known users on validation</td>
+<td>Spec §7 "single user, no conflict"; the median ignores a few odd windows per user. Validation, not test, so the check never selects on test days (D56)</td>
+</tr>
+<tr>
+<td>D70</td>
+<td>2026-12-17</td>
+<td>First run (seed 0): recovery MAE <strong>0.22 °C</strong> over 82 users (90% within 0.5, worst 1.3); sigma known <strong>0.19</strong> vs unknown <strong>0.94</strong> (cold houses). <strong>#11 done criteria pass.</strong> Each run writes <code>runs/&lt;time&gt;/metrics.json</code> (committed) and <code>model.pt</code> (ignored)</td>
+<td>S1 labels are exact <code>mu</code> (no noise), so recovery is a sanity check; the hard version comes with S2 (#7) noise</td>
+</tr>
+<tr>
+<td>D80</td>
+<td>2026-12-17</td>
+<td>Head A rerun on <strong>S2 data</strong> (<code>runs/20261217-192110</code>, same code and config as D70; S1 data kept as <code>sim_s1.db</code>, <code>snapshots_s1/</code>, <code>split_s1.json</code>). Recovery <strong>fails</strong>: MAE <strong>1.10 °C</strong> over 104 users (13% within 0.5); sigma passes (known 1.77 vs unknown 2.21). MAE vs label: val 1.27, test 1.24, cold 1.85, equal to a per-user train-median baseline (1.30; global median 1.70). Verdict: the model learns <strong>user identity only</strong>, because <code>build.py</code> encodes neither <code>activity</code> events nor profile, so the S2 structure is invisible to it. Recovery against <code>mu*</code> also has a floor without activity: on val days the per-user median press is 0.73 °C from <code>mu*</code> (mean signed -0.63) and the median latent 0.68</td>
+<td>Separates "Head A works" from "S2 is learnable": the latter needs activity (and profile, for O2a) in the graph before the D69 check means anything on S2</td>
+</tr>
+<tr>
+<td>D81</td>
+<td>2026-12-18</td>
+<td><strong>Person type is observable</strong>: new <code>people(building, user, type)</code> table in <code>sim.db</code> (enrollment info: commuter, wfh, student, retired, child); its offset (<code>PROFILE</code>, <code>w_profile</code>) and <code>profile</code> stay in <code>truth</code></td>
+<td>O2a (cold start from profile) is impossible if the type is hidden; build.py must never read <code>truth</code> (I8)</td>
+</tr>
+<tr>
+<td>D82</td>
+<td>2026-12-18</td>
+<td>User node gets <strong><code>x</code> = [met, activity one-hot (7), person type one-hot (5)]</strong> (<code>build.USER_FEATURES</code>); activity = the user's <strong>last <code>activity</code> event before the window ends</strong> (observable input, like presence). Model input for a user = <code>[ID embedding, x]</code>. Recovery check (supersedes D69's target) = median <code>mu</code> per <strong>(user, activity)</strong> vs <code>mu* + shift(user, activity)</code> from <code>truth_activity</code> (S1: shift 0); also run on cold (unknown users, held houses)</td>
+<td>Activity and type are what explain S2 preferences (D80); in S2 one <code>mu*</code> per user is not what anyone presses for</td>
+</tr>
+<tr>
+<td>D83</td>
+<td>2026-12-18</td>
+<td>S2 run with D81/D82 (<code>runs/20261218-103657</code>, best val NLL 0.65 vs 1.00 in D80): recovery val MAE <strong>0.44 °C</strong> (444 groups, 104 users, 67% within 0.5) -&gt; <strong>passes</strong>; cold unknown <strong>0.96</strong> (77 groups, 14 users). Sigma known 1.18 vs unknown 1.43–1.48 passes. MAE vs label val 0.80 / test 0.80 / cold 1.27 (D80: 1.27 / 1.24 / 1.85). Worst groups are all <strong><code>sleep</code></strong>: a press followed by falling asleep in the same window takes the sleep activity (38 of 3877 val labels); without them val 0.40, cold 0.90. Cold floor without the person's own data is about E</td>
+<td>N(0, sqrt(pref_sd² + activity_dev_sd²))</td>
+</tr>
+<tr>
+<td>D84</td>
+<td>2026-12-18</td>
+<td>Tried user activity = activity in effect at <strong>max(t0, arrival)</strong> (supersedes D82's last-before-t1) and recovery grouped by the press's <strong>true activity</strong> (<code>truth_press.activity</code>, one named press per user per window since cooldown 30 &gt; window 15). Run <code>runs/20261218-142907</code>: <strong>worse</strong>, recovery val 0.78 (D83: 0.44), cold 1.20, MAE vs label val 1.02 (0.80), best val NLL 0.79 (0.65). Cause: presses are <strong>triggered by activity changes</strong> (median 11 min after the activity starts, 35% within 5 min), so the activity at t0 matches the press's only 66% of the time vs 88% for last-before-t1. Keep: evaluation by <code>truth_press.activity</code>. Reject: the t0 rule for the model</td>
+<td>Thermal inertia (tau_hvac 20 min) makes timing irrelevant for the controller, but not for learning from labels: a press is the reaction to a change, so the feature must see the change</td>
+</tr>
+<tr>
+<td>D85</td>
+<td>2026-12-18</td>
+<td>User activity back to <strong>last activity event before the window ends</strong> (supersedes D84's t0 rule; same as D82), evaluation by <code>truth_press.activity</code> kept (D84). Clean run <code>runs/20261218-152112</code>: model identical to D83 (best val NLL 0.6526, same epochs: the builder reproduces it), recovery val <strong>0.46 °C</strong> (432 groups, 104 users, 65% within 0.5) -&gt; passes; cold unknown <strong>0.89</strong> = the floor without the person's own data (D83); sigma known 1.18 vs unknown 1.43–1.48 passes; MAE vs label val 0.80 / test 0.80 / cold 1.27. No <code>sleep</code> groups any more; worst groups now active ones (cooking, cleaning, exercise up to 3.2)</td>
+<td>This is the S2 Head A baseline number; D83's 0.44 grouped some presses under the wrong activity</td>
+</tr>
+<tr>
+<td>D89</td>
+<td>2026-12-18</td>
+<td><strong>Comparison baselines for Head A</strong> (<code>train_a.py --baselines</code>, <code>runs/20261218-152112/baselines.json</code>), same groups and target as <code>recovery()</code>: population mean (21.15 °C) 1.39 °C; person's own mean 1.17; <strong>person's own mean per observable activity 0.34 (83% within 0.5)</strong> vs model 0.46; cold unknown: model 0.89 vs 1.39 for all baselines</td>
+<td>Gives the 0.46/0.89 a scale. The model wins without the person's data (type + activity) but <strong>does not yet beat a per-(person, activity) lookup on seen people</strong>; must be stated on the page and addressed before the baseline is fixed</td>
+</tr>
+</tbody>
+</table>
+<h3>Evaluation</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Date</th>
+<th>Decision</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D54</td>
+<td>2026-11-30</td>
+<td><strong>Splits: ADR-0003 accepted, #3 closed.</strong> Primary: time split + <strong>household holdout</strong> (O2a) + <strong>(user, context) holdout</strong> (O2b). Person holdout with masking only as a <strong>secondary</strong> sensitivity result. Supersedes D11</td>
+<td>Prototype showed a person holdout leaks in shared homes (presence as a node, partner reactions, anonymous presses). Household = building in the simulator, so it is also the new-building test</td>
+</tr>
+<tr>
+<td>D55</td>
+<td>2026-11-30</td>
+<td>Time cut on <strong>one calendar day for all buildings</strong>: train days 0–37, validation 38–44, test 45–59 (of 60). Share-of-days cut only as secondary</td>
+<td>A per-building share puts one building's training on another's test dates (season, weather)</td>
+</tr>
+<tr>
+<td>D56</td>
+<td>2026-11-30</td>
+<td>Model selection on the <strong>validation days only</strong>; test days used once</td>
+<td>Choosing on test scores is test-set selection</td>
+</tr>
+<tr>
+<td>D57</td>
+<td>2026-11-30</td>
+<td>Hold out <strong>10 of 100 houses</strong>, random with a fixed seed, <strong>stratified by household kind</strong>. Supersedes the 20% estimate in D10</td>
+<td>Mix of singles, couples, families in the cold-start test; 10 houses ≈ 18 people</td>
+</tr>
+<tr>
+<td>D58</td>
+<td>2026-11-30</td>
+<td>O2b context = <strong>room + time band</strong> (night, morning, afternoon, evening); pairs = one context each for a random 20% of users outside held-out houses, from contexts with training-period presses. Revisit at S2 (#7)</td>
+<td>Finer than room alone, so less data is masked; activities do not exist yet</td>
+</tr>
+<tr>
+<td>D59</td>
+<td>2026-11-30</td>
+<td>Every run stores its <strong>split settings</strong> with its results; the leakage check <strong>fails</strong> on primary splits and <strong>reports counts</strong> on secondary ones</td>
+<td>Every number traceable to its split; secondary splits leak on purpose</td>
+</tr>
+<tr>
+<td>D63</td>
+<td>2026-12-09</td>
+<td>Household strata = the <strong>5 kinds of ADR-0003</strong>: <code>family1</code>/<code>family2</code> → family, <code>flatmates2</code>/<code>flatmates3</code> → flatmates. Seed 0 holds out houses 2, 41, 44, 45, 51, 55, 62, 74, 75, 99 (5 single, 2 couple, 1 family, 1 flatmates, 1 single parent)</td>
+<td>The db splits these kinds by size; seven strata would force more than 10 houses or empty strata</td>
+</tr>
+<tr>
+<td>D64</td>
+<td>2026-12-09</td>
+<td>The anonymous-press count for O2b is an <strong>upper bound</strong>: every anonymous press in the held-out (house, room, band) before the test days (seed 0: 2815)</td>
+<td>Neither <code>events</code> nor <code>truth</code> record who made an anonymous press, so they cannot be attributed to the held-out user</td>
+</tr>
+<tr>
+<td>D65</td>
+<td>2026-12-09</td>
+<td>O2b pairs are drawn from users with <strong>at least one named press on training days</strong> (seed 0: 21 pairs). Pairs without test presses are kept and reported (seed 0: 3)</td>
+<td>A user with no training press has no context to hide; ADR-0003 says report, not replace</td>
+</tr>
+<tr>
+<td>D66</td>
+<td>2026-12-09</td>
+<td>Splits live in <strong><code>splits.py</code></strong>, which works on the existing <code>snapshots/</code> (no rebuild) and writes <strong><code>split.json</code></strong> (settings + leakage-check counts), committed. Secondary splits are not built yet</td>
+<td>Seed 0 fixes the test set in git; secondary splits are only needed for the sensitivity table, after the baseline runs</td>
+</tr>
+<tr>
+<td>D96</td>
+<td>2026-12-18</td>
+<td><strong>Held-out (user, context) presses are removed from every training channel</strong>, not only Head A labels (refines D54/D58; <strong>supersedes D66</strong> on one point: train/val windows of the ~20 houses with a pair are rebuilt from <code>split["db"]</code> inside <code>splits.iter_parts</code>, the files in <code>snapshots/</code> stay split-free). <code>build.build_snapshots(hide=...)</code> with <code>splits.hider()</code> (named press of a pair's user in its room and band, on a train/val day): such a press gives <strong>no Head A and no Head B label</strong>, and every window whose <code>t0</code> lies in <code>(t_press, t_next + HELD_MARGIN]</code> is <strong>dropped</strong>, <code>t_next</code> = next visible interaction on that device (its setpoint is the device input until then), <code>HELD_MARGIN = 60</code> min (3 <code>tau_hvac</code>: the room temperature still follows it). Leakage check gains (B) Head B labels and (S) input state (<code>splits.check_heldout</code>), fails on the old behaviour (<code>test_leaks.py::test_heldout_press_unseen</code>)</td>
+<td>Bug (§10 item 15): a masked press still updated the setpoint input of later training windows and stayed a Head B label, so the held-out value (the target) was visible in training. Dropping windows is exact for the setpoint and keeps the causality rule (inputs before <code>t0</code>); neutralising the setpoint alone would leave the room temperature showing it. Arguing the setpoint is "observable by anyone" fails: it is the held-out person's answer. Cost: house 10 loses 40 of 4441 windows. <strong>Residual (known limitation, like D64):</strong> after a turn-off the room cools with <code>tau_loss</code> = 120 min, so the temperature keeps a fading trace beyond the margin; anonymous presses of the held-out user still reach Head B (D64; <code>truth_press</code> could now attribute them, D77)</td>
+</tr>
+</tbody>
+</table>
+<h3>Process</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Date</th>
+<th>Decision</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D36</td>
+<td>2026-11-02</td>
+<td>Every decision is logged here with a date; past rows are never edited, changes get a new row that supersedes the old one. Rule in <code>CLAUDE.md</code></td>
+<td>Traceable record for the PhD; shows how decisions evolved</td>
+</tr>
+<tr>
+<td>D37</td>
+<td>2026-11-02</td>
+<td>Decision log lives in <code>docs/decisions.md</code> (renamed from <code>docs/sessions/2026-11-02-simulator-s1-roadmap-ui.md</code>)</td>
+<td>One log across all sessions; a session-dated name would mislead</td>
+</tr>
+<tr>
+<td>D39</td>
+<td>2026-11-02</td>
+<td><strong>Minimal frozen v1 baseline</strong>; each extension added alone and compared against it on the same data and metric table; v1 logs energy and cumulative fairness without optimizing them. ADR-0002 accepted, #5 closed</td>
+<td>Each gain has a single cause; fixed baseline keeps papers 2–7 comparable; core tested before extensions depend on it. Combinations later via 2×2 grid to detect interaction</td>
+</tr>
+<tr>
+<td>D51</td>
+<td>2026-11-16</td>
+<td>Root <strong><code>README.md</code></strong> as primary project landing page and onboarding guide for researchers and committee</td>
+<td>Clear overview of research problem, HeteroGNN formulation, simulation-to-real methodology, reproducibility instructions, and links to the live poster and ADRs</td>
+</tr>
+</tbody>
+</table>
+<h2>Created or changed</h2>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>What</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>README.md</code></td>
+<td>New. Primary project landing page: research objectives, HeteroGNN design, simulator pipeline, usage commands, and research documentation guide</td>
+</tr>
+<tr>
+<td><code>docs/superpowers/specs/2026-11-02-simulator-requirements.md</code></td>
+<td>New. Principles, output schema, buildings, behaviours B1–B17, activities, environment E1–E8, invariants I1–I12, versions S1–S6, UI section</td>
+</tr>
+<tr>
+<td><code>docs/superpowers/specs/2026-09-24-smart-building-graph-design.md</code></td>
+<td>§4 links to the requirements doc</td>
+</tr>
+<tr>
+<td><code>knobs.py</code></td>
+<td>New. Every simulator knob</td>
+</tr>
+<tr>
+<td><code>population.py</code></td>
+<td>New. Houses (typology, rooms, devices, actuators, sensors), households and roles, person types, daily routines with jitter and outings; self-checks</td>
+</tr>
+<tr>
+<td><code>sim.py</code></td>
+<td>Rewritten (v0 in git history). S1 engine: itinerary per person, minute loop (presence, physics, sensors, presses), HVAC styles, SQLite output, invariants I1–I9</td>
+</tr>
+<tr>
+<td><code>build.py</code></td>
+<td><code>load()</code> reads SQLite; <code>user_index()</code>; pointer-based windows; <code>build_all()</code> → <code>snapshots/</code>; turn-offs skipped as labels</td>
+</tr>
+<tr>
+<td><code>static.json</code>, <code>events.csv</code>, <code>truth.json</code></td>
+<td>Deleted (v0 outputs)</td>
+</tr>
+<tr>
+<td><code>.gitignore</code></td>
+<td>Fixed (missing newline had broken it); ignores <code>sim.db</code>, <code>snapshots/</code></td>
+</tr>
+<tr>
+<td>git history</td>
+<td>702 MB <code>sim.db</code> removed from three unpushed commits (<code>filter-branch</code>)</td>
+</tr>
+<tr>
+<td><code>ui/index.html</code></td>
+<td>New. Live poster skeleton with the concept architecture</td>
+</tr>
+<tr>
+<td><code>train_a.py</code>, <code>runs/</code></td>
+<td>New (#11). Head A alone: data from <code>splits.iter_parts</code>, training, recovery and sigma checks, run folder</td>
+</tr>
+<tr>
+<td><code>splits.py</code>, <code>split.json</code></td>
+<td>New (#10). Primary splits of ADR-0003 (time cut, household holdout, (user, context) holdout), <code>iter_parts()</code> for training, leakage check</td>
+</tr>
+<tr>
+<td><code>sim.py</code>, <code>build.py</code>, <code>train_a.py</code></td>
+<td>S2 rerun (D80–D83): <code>people</code> table; user features met/activity/type; recovery per (user, activity), cold recovery. S1 data kept as <code>sim_s1.db</code>, <code>snapshots_s1/</code>, <code>split_s1.json</code> (ignored)</td>
+</tr>
+<tr>
+<td><code>ui/index.html</code>, <code>server.py</code>, <code>ui/data/</code></td>
+<td>Poster updated to S2 and Head A (D85); graph API returns each person's met, activity and type</td>
+</tr>
+<tr>
+<td>GitHub</td>
+<td>Issues #28–#33 created, #7/#8 retitled to S2/S3, dates on all 33 project items, milestone due dates</td>
+</tr>
+</tbody>
+</table>
+<h2>Measured</h2>
+<ul>
+<li>Full run, 100 houses × 60 days: 35 s, 179 people, 38.7k presses, 6.7M sensor rows, <code>sim.db</code> 670 MB, all invariants pass.</li>
+<li><code>build.py --all</code>: 100 per-building files, 2.8 GB (static parts repeated per snapshot; shrink later).</li>
+<li><code>splits.py</code> seed 0 (2026-12-09), windows / Head A labels: train 278 632 / 13 490, val 51 669 / 2 522, test 109 929 / 5 892, cold 11 333 / 361; 407 O2b test labels. Check passes; a run with masking turned off fails it. 2 min 46 s.</li>
+<li>New builder output identical to the old builder on 4 houses × 3 days.</li>
+<li>S2 (2026-12-17), 100 × 60 seed 0: 11.64 presses/person/day (S1 at the same commit's parent: 7.33; all S2 knobs at 0: 6.04). eta² type→<code>mu*</code> 0.181 / activity→shift 0.893 (knobs on), 0.013 / 0.000 (off; null ≈ 0.022). Mean |recorded − latent| 0.49 °C, 19.8% overshoots. Generator I10 (2000 houses): 0.0011 / 0.0002 off, 0.198 / 0.898 on.</li>
+<li>S2, 30 × 60: <code>build.py</code> <code>build_all()</code> + <code>splits.py</code> <code>make_split()</code>/<code>check()</code> pass (train 64 073 windows / 4 981 Head A labels, 5 O2b pairs, 102 O2b test labels).</li>
+<li>S2 with user features (2026-12-18): sim 39 s, build 5:40, splits 2:48, Head A 21 epochs × 13 s; windows with Head A labels train 20 089 / val 3 689 / test 8 337 / cold 909.</li>
+</ul>
+<h2>Open questions</h2>
+<ol>
+<li>Should Head B learn an "off" target from turn-off presses (D15)?</li>
+<li>Children: lower <code>p_override</code>, or none at all?</li>
+<li>Ping-pong in shared rooms (4–8 presses/day): wait for deference (B14) or add a simple rule earlier?</li>
+<li>Calendar: real dates and holidays (deferred).</li>
+<li>Snapshot size: store static structure once per building.</li>
+</ol>
+<h2>Next</h2>
+<ul>
+<li>
+<h1>30: <code>meta</code> table, <code>server.py</code>, live demos (knobs + run, house timeline, graph evolution).</h1>
+</li>
+<li>
+<h1>7 (S2): structured preferences, activities, noisy presses.</h1>
+</li>
+</ul></body></html>

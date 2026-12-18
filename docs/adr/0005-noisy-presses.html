@@ -1,0 +1,54 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>0005. Noisy presses: overshoot then round, latent kept in truth_press</title>
+<style>body{font:17px/1.6 Georgia,serif;max-width:46rem;margin:2rem auto;padding:0 1rem;color:#222}
+table{border-collapse:collapse;font-size:14px}td,th{border:1px solid #ccc;padding:.3rem .5rem;vertical-align:top}
+code{font-size:.9em}pre{overflow-x:auto;background:#f5f5f5;padding:.6rem}</style></head>
+<body><p><a href="../../">← Back to the paper</a></p><h1>0005. Noisy presses: overshoot then round, latent kept in truth_press</h1>
+<p>Status: proposed
+Date: 2026-12-17
+Issue: #7
+Paper: paper: baseline</p>
+<h2>Context</h2>
+<p>B9: real people do not type their exact preference. Remotes step in 0.5 °C, and
+some set an extreme value to heat or cool fast ("set 25 to heat fast"), then set
+it back. Labels (recorded setpoints) must carry this noise; evaluation must still
+see the clean latent target. Once the recorded value differs from the target, the
+S1 press rule (<code>press if setpoint != mu</code>) also breaks: it would re-press forever.</p>
+<h2>Options</h2>
+<p>Noise model:
+1. <strong>Gaussian noise</strong> on the recorded value.
+   - Cons: symmetric, no "heat fast" behaviour, no reason to set back.
+2. <strong>Overshoot (prob <code>p_overshoot</code>, uniform <code>overshoot</code> °C toward the needed direction), then round to <code>press_step</code></strong>.
+   - Pros: both effects named in B9; overshoot drives the room past the target, which
+     triggers a realistic corrective press.
+   - Cons: two more knobs.</p>
+<p>When to press again:
+1. <strong><code>setpoint != target</code></strong> (S1): re-presses every cooldown when rounding makes them differ.
+2. <strong>Wait while the HVAC drives the room to or past the target</strong> (<code>T &lt; target &lt;= setpoint</code>
+   or <code>setpoint &lt;= target &lt; T</code>); press when uncomfortable otherwise.</p>
+<p>Where the truth lives:
+1. Recompute latent from <code>truth</code> + <code>truth_activity</code> + activity events.
+   - Cons: anonymous presses have no presser, so they cannot be recomputed.
+2. <strong><code>truth_press</code> table</strong>: event rowid, presser, activity, latent.</p>
+<h2>Decision</h2>
+<p>Option 2 in each: overshoot then round (<code>p_overshoot = 0.2</code>, <code>overshoot = 1-3 °C</code>,
+<code>press_step = 0.5</code>); "wait while heading" press rule; <code>truth_press</code> table.</p>
+<h2>Why</h2>
+<p>Overshoot plus set-back is the behaviour B9 names, and it creates the label noise
+a model must see through (one press = latent + 1-3 °C). Rounding to the remote's step
+is what any real device does. The "heading" rule is the natural reading of a person
+who sees the HVAC already working toward what they want; it is also what makes the
+set-back press happen. <code>truth_press</code> keeps evaluation exact and, as a side effect,
+attributes anonymous presses (D64 counted them only as an upper bound).</p>
+<h2>Evidence</h2>
+<p>Argued, not tested on a model. Full run (100 × 60): mean |recorded − latent| = 0.49 °C,
+19.8% of setpoint presses off by more than the rounding step (overshoots).
+All S2 knobs at 0: 6.0 presses/person/day vs 7.3 for S1 (the heading rule removes
+re-presses while a partner's setpoint is already heading the right way).</p>
+<h2>Consequences</h2>
+<ul>
+<li>Head A/B labels are now noisy; metrics should be reported against both recorded
+  and latent (<code>truth_press</code>) values.</li>
+<li><code>p_overshoot</code> and <code>overshoot</code> are placeholders until real HA logs (#18).</li>
+<li>In shared rooms ping-pong still happens, but later (only once the room passes the target).</li>
+</ul></body></html>

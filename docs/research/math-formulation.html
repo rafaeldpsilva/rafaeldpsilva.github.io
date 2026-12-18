@@ -1,0 +1,680 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Mathematical formulation of the project</title>
+<style>body{font:17px/1.6 Georgia,serif;max-width:46rem;margin:2rem auto;padding:0 1rem;color:#222}
+table{border-collapse:collapse;font-size:14px}td,th{border:1px solid #ccc;padding:.3rem .5rem;vertical-align:top}
+code{font-size:.9em}pre{overflow-x:auto;background:#f5f5f5;padding:.6rem}</style></head>
+<body><p><a href="../../">← Back to the paper</a></p><h1>Mathematical formulation of the project</h1>
+<p>Date: 2026-12-18. Status: draft for the thesis; derived from the code at the working tree of
+this date (S2 simulator, Head A built, Head B not built). Every formula cites the code it was
+read from (<code>file:line</code>). <strong>⚠ check</strong> marks a place where code and docs disagree, or where an
+assumption is implicit and should be stated (or changed) before it goes in a paper. The list of
+all ⚠ items is in §10.</p>
+<p>Notation follows the live poster appendix (<code>ui/index.html</code>, §A "Notation &amp; terms"):
+$\mu^{\ast}$ = true base preference, $\mu$ = model estimate, $\sigma$ = model uncertainty,
+$\alpha$ = Head B weight, $\theta$ = act-early threshold. There is no <code>GLOSSARY.md</code> yet; the
+knob names of <code>knobs.py</code> are kept as $\mathrm{roman}$ symbols so a reader can grep for them.</p>
+<hr />
+<h2>1. Sets, indices, time</h2>
+<table>
+<thead>
+<tr>
+<th>Symbol</th>
+<th>Meaning</th>
+<th>Code</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>$\mathcal{B} = {0,\dots,B-1}$</td>
+<td>buildings (houses), $B = 100$</td>
+<td><code>knobs.py:10</code></td>
+</tr>
+<tr>
+<td>$\mathcal{U}_b$, $\mathcal{U}=\bigsqcup_b \mathcal{U}_b$</td>
+<td>occupants of house $b$; all occupants, $N = \lvert\mathcal{U}\rvert$ (179 at seed 0)</td>
+<td><code>population.py:83</code></td>
+</tr>
+<tr>
+<td>$\mathcal{S}_b$</td>
+<td>spaces (rooms) of $b$</td>
+<td><code>population.py:60-63</code></td>
+</tr>
+<tr>
+<td>$\mathcal{S}^{\mathrm{AC}}_b \subset \mathcal{S}_b$</td>
+<td>rooms with an HVAC unit (all but the bathroom)</td>
+<td><code>population.py:41-47</code></td>
+</tr>
+<tr>
+<td>$\mathcal{D}_b$, $\mathrm{sp}: \mathcal{D}_b \to \mathcal{S}^{\mathrm{AC}}_b$</td>
+<td>devices, a bijection onto AC rooms (one HVAC per AC room)</td>
+<td><code>population.py:73-75</code></td>
+</tr>
+<tr>
+<td>$\mathcal{A}_b$, $\mathrm{dev}: \mathcal{A}_b \to \mathcal{D}_b$</td>
+<td>actuators (remote; HA if the house has it)</td>
+<td><code>population.py:76-78</code></td>
+</tr>
+<tr>
+<td>$\mathcal{N}_b$</td>
+<td>sensors, one temperature sensor per room</td>
+<td><code>population.py:72</code></td>
+</tr>
+<tr>
+<td>$\mathcal{C} = {\text{relax, eating, cooking, study, cleaning, exercise, sleep}}$</td>
+<td>activities, met $m_a$</td>
+<td><code>population.py:167-175</code></td>
+</tr>
+<tr>
+<td>$\mathcal{K} = {\text{commuter, wfh, student, retired, child}}$</td>
+<td>person types</td>
+<td><code>population.py:114-140</code>, <code>build.py:28</code></td>
+</tr>
+<tr>
+<td>$t \in {0,\dots,T-1}$, $T = 1440\, n_{\mathrm{days}}$</td>
+<td>simulator clock, minutes; $t=0$ is Monday 00:00</td>
+<td><code>knobs.py:25-26</code>, <code>sim.py:160</code></td>
+</tr>
+<tr>
+<td>$W = 15$, $D = 1440$</td>
+<td>window length and day length (minutes)</td>
+<td><code>build.py:24</code>, <code>splits.py:29</code></td>
+</tr>
+<tr>
+<td>$k$, $[t_0^k, t_1^k) = [kW, (k+1)W)$</td>
+<td>window index and its interval</td>
+<td><code>build.py:135-136</code></td>
+</tr>
+<tr>
+<td>$\mathrm{day}(t) = \lfloor t/D \rfloor$, $\mathrm{band}(t) = \lfloor (t \bmod D)/360 \rfloor \in {0,1,2,3}$</td>
+<td>day and time-of-day band (night, morning, afternoon, evening)</td>
+<td><code>splits.py:36-42</code></td>
+</tr>
+</tbody>
+</table>
+<p><strong>⚠ check (clock origin).</strong> <code>build.load</code> measures $t$ from the first event of the whole db
+(<code>build.py:61-63</code>), and both the hour encoding (<code>build.py:175</code>) and $\mathrm{band}$
+(<code>splits.py:41-42</code>) assume that event is at local midnight. True in the simulator (a sensor
+reading is logged at minute 0, <code>sim.py:193-195</code>); false for a real log. State it as an assumption
+or compute both from the timestamp.</p>
+<hr />
+<h2>2. Generative model of the simulator (S2)</h2>
+<p>Each house is generated independently from its own pseudo-random streams
+(<code>population.py:52</code>, <code>sim.py:117-118</code>): $\omega_b^{\mathrm{pop}}$ (house and people),
+$\omega_b^{\mathrm{sim}}$ (presses, sensor noise, routines), $\omega_b^{\mathrm{act}}$ (activities).
+Below, all draws for house $b$ are independent of all draws for house $b' \neq b$.</p>
+<h3>2.1 House</h3>
+<p>$$
+\mathrm{typ}_b \sim \mathrm{Unif}{T0,T1,T2,T3},\qquad
+\mathrm{hh}_b \mid \mathrm{typ}_b \sim \mathrm{Unif}(\mathrm{HOUSEHOLDS}(\mathrm{typ}<em>b)),\qquad
+\mathrm{HA}<em>b \sim \mathrm{Bern}(p</em>{\mathrm{has_HA}}),\ p</em>{\mathrm{has_HA}} = 0.7
+$$</p>
+<p>(<code>population.py:53, 80, 69</code>; <code>knobs.py:22</code>). Room areas
+$A_s \sim \mathrm{Unif}(\text{range of its type})$, rounded to 0.1 m² (<code>population.py:63</code>).
+Adjacency is a star around the hub (living room or studio): $E^{\mathrm{adj}}_b = {(\mathrm{hub}, s): s \neq \mathrm{hub}}$ (<code>population.py:66-67</code>).
+The roles of the members are a deterministic function of $\mathrm{hh}_b$ (<code>population.py:30-38</code>).</p>
+<h3>2.2 Person-level draws (fixed for the whole run)</h3>
+<p>For $u \in \mathcal{U}_b$ with role $r_u$ (<code>population.py:188-208</code>):</p>
+<p>$$
+\kappa_u \mid r_u \sim \mathrm{Cat}\big({w_k}<em>{k \in \mathrm{ROLE_TYPES}(r_u)}\big)\ \text{(renormalized; retired excluded for parents)},
+$$
+$$
+\mu^{\ast}<em>u = \mathrm{rnd}</em>{0.1}\big(\mathrm{pref_mean} + w</em>{\mathrm{profile}}\, P(\kappa_u) + \varepsilon_u\big),\qquad \varepsilon_u \sim \mathcal{N}(0, \mathrm{pref_sd}^2),
+$$
+$$
+\mathrm{tol}_u \sim \mathrm{Unif}(0.5, 1.5),\quad
+q_u = \min{1, e^{Z_u}},\ Z_u \sim \mathcal{N}(-1.8, 0.8^2),\quad
+\mathrm{style}<em>u \sim \mathrm{Cat}(0.3, 0.5, 0.2),\quad
+c_u \sim \mathcal{N}(0, 30^2),
+$$
+$$
+\delta</em>{u,a} \overset{\mathrm{iid}}{\sim} \mathcal{N}(0, \mathrm{activity_dev_sd}^2),\quad a \in \mathcal{C}.
+$$</p>
+<p>with $P = \mathrm{PROFILE} = {\text{retired}: +1, \text{child}: -1, \text{else}: 0}$
+(<code>population.py:162</code>), $\mathrm{pref_mean}=22$, $\mathrm{pref_sd}=1$, $w_{\mathrm{profile}}=1$,
+$\mathrm{activity_dev_sd}=0.5$ (<code>knobs.py:14-19</code>). $\mathrm{rnd}_h(x) = h\cdot\mathrm{round}(x/h)$.
+$q_u$ is the per-minute attention probability (<code>p_override</code>), $c_u$ the chronotype shift in minutes.</p>
+<p><strong>Activity shift</strong> (B6, ADR-0004, <code>population.py:182-185</code>):</p>
+<p>$$
+\mathrm{shift}<em>{u,a} = w</em>{\mathrm{shared}}\cdot\big(-\mathrm{met_slope}\,(m_a - 1)\big) + \delta_{u,a},\qquad w_{\mathrm{shared}}=1,\ \mathrm{met_slope}=2\ ^{\circ}\mathrm{C/met}.
+$$</p>
+<p><strong>Latent target</strong> at minute $t$ while awake at home doing $a_u(t)$ (<code>sim.py:133</code>):</p>
+<p>$$
+\tau_u(t) = \mathrm{rnd}_{0.1}\big(\mu^{\ast}<em>u + \mathrm{shift}</em>{u, a_u(t)}\big).
+$$</p>
+<p>Hence, marginally over people of type $k$ doing $a$,</p>
+<p>$$
+\tau \mid (\kappa = k, a) \;\approx\; \mathcal{N}\Big(\mathrm{pref_mean} + w_{\mathrm{profile}} P(k) - w_{\mathrm{shared}}\,\mathrm{met_slope}\,(m_a-1),\; \sigma_c^2\Big),\qquad
+\sigma_c^2 = \mathrm{pref_sd}^2 + \mathrm{activity_dev_sd}^2 = 1.25 . \tag{2.1}
+$$</p>
+<p>(up to the two 0.1 °C roundings). This is the structure Head A can exploit without identity.</p>
+<p><strong>⚠ check (rounding of $\mu^{\ast}$ and of $\tau$).</strong> <code>truth.mu</code> is $\mu^{\ast}$ rounded to 0.1 and
+the simulator target rounds $\mu^{\ast}+\mathrm{shift}$ again (<code>sim.py:133</code>), but <code>truth_activity.shift</code>
+is unrounded (<code>sim.py:110</code>) and the recovery target is $\mu^{\ast}<em>u + \mathrm{shift}</em>{u,a}$ without
+the second rounding (<code>train_a.py:167</code>). Error ≤ 0.05 °C; say so, or evaluate against <code>truth_press.latent</code>.</p>
+<p><strong>⚠ check (spec formula).</strong> The design spec writes $\mu^{\ast}<em>u = \mathrm{base} + w</em>{\mathrm{profile}}\,\mathrm{profile}_u + \mathrm{noise}$
+(spec §4); the code adds a rounding to 0.1 (<code>population.py:202</code>). Immaterial, but the thesis
+formula should match one of them.</p>
+<h3>2.3 Day-level routine and itinerary</h3>
+<p>For each day $d$ and routine event $e$ of the person's type and day kind (weekday/weekend,
+<code>population.py:218</code>):
+$\mathrm{time}<em>e = \mathrm{round}(\mathcal{N}(\bar m_e, s_e^2) + c_u)$ (<code>population.py:220</code>), plus an
+optional outing $\sim \mathrm{Bern}(p)$ with Gaussian start and duration $\ge 10$
+(<code>population.py:222-226</code>), then the order wake &lt; leave &lt; out &lt; back &lt; return &lt; sleep is
+enforced by clamping $\mathrm{time}</em>{e_{i+1}} \leftarrow \max(\mathrm{time}<em>{e</em>{i+1}}, \mathrm{time}_{e_i}+5)$
+(<code>population.py:229-231</code>). Locations (<code>sim.py:69-72</code>): awake at home = hub, asleep = own bedroom,
+away = $\varnothing$.</p>
+<p><strong>Activity process</strong> (<code>sim.py:82-89</code>, <code>population.py:178-179</code>). On every interval
+$[t, t')$ awake at home, a fresh activity is drawn at $t, t+30, t+60, \dots$:</p>
+<p>$$
+a \overset{\mathrm{iid}}{\sim} \mathrm{Cat}(0.40, 0.15, 0.15, 0.15, 0.10, 0.05)\ \text{on}\ \mathcal{C}\setminus{\text{sleep}},\qquad a = \text{sleep while asleep}.
+$$</p>
+<p>Activities come from $\omega^{\mathrm{act}}_b$ only, so changing activity knobs does not change the
+draws of $\omega^{\mathrm{sim}}_b$.</p>
+<h3>2.4 Thermal dynamics, sensing (E1)</h3>
+<p>Per room $s$, with device setpoint $\mathrm{SP}_s(t) \in \mathbb{R} \cup {\varnothing}$
+(<code>sim.py:185-190</code>):</p>
+<p>$$
+T_s(t+1) =
+\begin{cases}
+T_s(t) + \dfrac{t_{\mathrm{out}} - T_s(t)}{\tau_{\mathrm{loss}}}, &amp; \mathrm{SP}<em>s(t) = \varnothing,\[2mm]
+T_s(t) + \dfrac{\mathrm{SP}<em>s(t) - T_s(t)}{\tau</em>{\mathrm{hvac}}}, &amp; \text{otherwise,}
+\end{cases}
+\qquad T_s(0) = t</em>{\mathrm{start}},
+$$</p>
+<p>with $t_{\mathrm{out}} = 10$, $t_{\mathrm{start}} = 15$, $\tau_{\mathrm{loss}} = 120$, $\tau_{\mathrm{hvac}} = 20$ (<code>knobs.py:29-32</code>).
+Closed form with a constant setpoint: $T_s(t) = \mathrm{SP} + (T_s(0) - \mathrm{SP})(1 - 1/\tau_{\mathrm{hvac}})^t$.
+Sensor readings every 5 min: $Y_s(t) = \mathrm{rnd}_{0.01}\big(T_s(t) + \eta\big)$, $\eta \sim \mathcal{N}(0, 0.2^2)$ (<code>sim.py:193-195</code>, <code>knobs.py:34-35</code>).</p>
+<p><strong>⚠ check (thermal model vs spec).</strong> Spec §4 states
+$\dot T = (T_{\mathrm{out}} - T)/\tau + k(\mathrm{SP} - T)$ plus leak to adjacent rooms; the code is
+an ideal thermostat that switches between the two terms and has no leak (E2 deferred to S3). The
+paper must describe the code's model. Also $t_{\mathrm{out}} &lt; \min \tau$ always, so the HVAC is always
+heating: this matters for §5.4.</p>
+<h3>2.5 Press process (B9, B10, B11; ADR-0005)</h3>
+<p>At each minute $t$, persons are visited in sorted order (<code>sim.py:198</code>). Person $u$ in room $s$ is
+<strong>eligible</strong> iff awake, at home, $s \in \mathcal{S}^{\mathrm{AC}}$, and $t - t^{\mathrm{last}}_u \ge \mathrm{cooldown} = 30$
+(<code>sim.py:200-202</code>). An eligible person attends with probability $q_u$ (independent Bernoulli per
+minute). Given attention, with $\tau = \tau_u(t)$, $T = T_s(t)$, $\mathrm{SP} = \mathrm{SP}_s(t)$:</p>
+<p>$$
+\mathrm{heading} = \big[\mathrm{SP}\neq\varnothing\big]\wedge\big(T &lt; \tau \le \mathrm{SP}\ \vee\ \mathrm{SP} \le \tau &lt; T\big)\quad(\texttt{sim.py:208})
+$$
+$$
+\text{action} =
+\begin{cases}
+\text{press}(\tau) &amp; \lvert T - \tau\rvert &gt; \mathrm{tol}_u \wedge \neg\mathrm{heading},\
+\text{turn off} &amp; \mathrm{style}_u = \text{until_comfortable} \wedge \mathrm{SP}\neq\varnothing \wedge \lvert T-\tau\rvert &lt; 0.3,\
+\text{none} &amp; \text{otherwise}
+\end{cases}
+\quad(\texttt{sim.py:209-214}).
+$$</p>
+<p>So presses form a thinned, state-dependent point process with per-minute hazard
+$q_u \cdot \mathbf{1}{\lvert T - \tau\rvert &gt; \mathrm{tol}_u, \neg \mathrm{heading}}$ outside cooldown.
+Turn-offs also happen when the last person leaves a room with the HVAC on, unless $\mathrm{style}_u = $ leave_on (<code>sim.py:171-174</code>).</p>
+<p><strong>Recorded value of a press</strong> (<code>sim.py:146-153</code>): with $O \sim \mathrm{Bern}(p_{\mathrm{overshoot}}=0.2)$,
+$U \sim \mathrm{Unif}(1, 3)$, $\zeta = +1$ if $\tau &gt; T$ else $-1$,</p>
+<p>$$
+v = \mathrm{rnd}_{0.5}\big(\tau + O\,\zeta\, U\big). \tag{2.2}
+$$</p>
+<p><strong>Attribution</strong>: named iff $\mathrm{HA}<em>b \wedge \mathrm{Bern}(p</em>{\mathrm{HA}} = 0.5)$, otherwise anonymous
+(<code>sim.py:146</code>); marginal $P(\text{named}) = 0.7 \times 0.5 = 0.35$. The setpoint becomes
+$\mathrm{SP}_s \leftarrow v$ (<code>sim.py:154</code>). The observable log keeps $(t, s, d, \text{actuator}, v, u \text{ if named})$;
+<code>truth_press</code> keeps $(u, a_u(t), \tau)$ for every press (<code>sim.py:157</code>).</p>
+<p><strong>⚠ check (overshoot direction at equality).</strong> $\zeta = -1$ when $\tau = T$ exactly (<code>sim.py:150</code>).
+Measure-zero with continuous $T$, but the rule should read "toward the needed direction".</p>
+<p><strong>⚠ check (spec vs code, press rule).</strong> Spec §4 says "override with probability $p$ if
+$\lvert T - \mu^{\ast}_u - \mathrm{shift}\rvert &gt;$ tolerance"; the code adds the heading rule (D76) and the
+per-minute reading of $p$ ($q_u$ is a per-minute hazard, not a per-episode probability). The
+thesis should define $q_u$ as a hazard: expected presses scale with minutes of discomfort.</p>
+<h3>2.6 Common random numbers (ADR-0004 claim)</h3>
+<p>At the population level, $\varepsilon_u$ and $\delta_{u,a}$ are drawn whatever the values of
+$w_{\mathrm{profile}}, w_{\mathrm{shared}}$ (<code>population.py:202, 207</code>), so $\mu^{\ast}<em>u(w)$ and
+$\mathrm{shift}</em>{u,a}(w)$ are deterministic affine functions of $w$ on the same sample: a $w$-sweep is a
+paired design for the <strong>population</strong>. <strong>⚠ check:</strong> this does not hold for the event stream: the
+number of draws from $\omega^{\mathrm{sim}}_b$ per press is 2 or 3 (<code>sim.py:146-150</code>), and press times depend on
+$\tau$, so trajectories decouple after the first differing press. "Paired comparison" in ADR-0004
+should be restricted to the population draws.</p>
+<hr />
+<h2>3. The graph</h2>
+<h3>3.1 Static graph of a building</h3>
+<p>$G^{\mathrm{static}}_b$ has node sets $\mathcal{S}_b, \mathcal{D}_b, \mathcal{A}_b, \mathcal{N}_b$ and edge relations
+(<code>build.py:124-129</code>):</p>
+<p>$$
+R^{\mathrm{static}} = {\ \mathrm{adjacent_to} \subseteq \mathcal{S}\times\mathcal{S},\ \mathrm{installed_in} = {(d, \mathrm{sp}(d))},\ \mathrm{acts_on} = {(a, \mathrm{dev}(a))},\ \mathrm{in} = {(n, \mathrm{room}(n))}\ }.
+$$</p>
+<h3>3.2 Snapshot of window $k$</h3>
+<p>Let the stays of $b$ be the intervals $(u, s, t_{\mathrm{in}}, t_{\mathrm{out}})$ between an <code>arrive</code>
+and the next <code>leave</code> (<code>build.py:132-139</code>). The stays overlapping window $k$ are
+$S_k = {(u, s, t_{\mathrm{in}}) : t_{\mathrm{in}} &lt; t_1^k,\ t_{\mathrm{out}} &gt; t_0^k}$ (<code>build.py:177</code>), and the
+<strong>user nodes</strong> are the people in them, one node per person (D95):</p>
+<p>$$
+V^{\mathrm{user}}<em>k = {u : \exists (u, s, t</em>{\mathrm{in}}) \in S_k} \subseteq \mathcal{U}_b\quad(\texttt{build.py:182}).
+$$</p>
+<p>The window is kept iff $V^{\mathrm{user}}_k \ne \varnothing$ and $t_0^k \notin \mathcal{B}<em>b$, the blind set of
+held-out presses (§6; empty outside the O2b training build; <code>build.py:178</code>). The snapshot is the
+typed graph $G_k = G^{\mathrm{static}}<em>b \cup V^{\mathrm{user}}<em>k \cup \mathrm{located_in}<em>k$ with one edge per
+(person, room) the person was in during the window,
+$\mathrm{located_in}<em>k = {(u, s) : \exists (u, s, t</em>{\mathrm{in}}) \in S_k}$, and edge attribute
+$e</em>{us} = \max</em>{(u,s,t</em>{\mathrm{in}}) \in S_k} \max(0, t_0^k - t</em>{\mathrm{in}})$ (minutes since arrival of the
+stay covering $t_0^k$; 0 for a room entered inside the window; <code>build.py:184-186, 219-223</code>), then made
+bidirectional (every relation $r$ gets $r^{-1}$; <code>adjacent_to</code> is symmetrized in place).
+The label relation <code>prefers</code> has no edges and so no reverse.</p>
+<p><strong>Resolved (D95): duplicate user nodes.</strong> Until D95 the nodes were the stays $S_k$ themselves, so a
+person who changed room inside the window (waking: bedroom → hub) was two nodes with the same ID,
+counted twice in occupancy, and carried the label on the alphabetically last room (308 of 4441
+windows of house 10). Now $V^{\mathrm{user}}_k \to \mathcal{U}_b$ is injective; a multi-room person has
+several <code>located_in</code> edges. Checked by <code>build.check</code> and <code>test_leaks.py::test_one_node_per_person</code>.</p>
+<h3>3.3 Node features (input $x$)</h3>
+<table>
+<thead>
+<tr>
+<th>Node</th>
+<th>Feature vector</th>
+<th>Code</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>user $v=(u,s,t_{\mathrm{in}})$</td>
+<td>$x_v = [\,m_{a},\ \mathbf{e}<em>{a}\in{0,1}^7,\ \mathbf{e}</em>{\kappa_u}\in{0,1}^5\,]$, $a = $ last activity event of $u$ at or before $t_1^k - 1$ ($m=0$, $\mathbf e = 0$ if none)</td>
+<td><code>build.py:37, 104-107, 170-173</code></td>
+</tr>
+<tr>
+<td>space $s$</td>
+<td>$[A_s,\ \mathrm{occ}_k(s),\ \sin\phi_k,\ \cos\phi_k]$, $\phi_k = 2\pi\,(t_0^k/60)/24$, $\mathrm{occ}_k(s) = \lvert{u : (u, s) \in \mathrm{located_in}_k}\rvert$ (people, not stays; D95)</td>
+<td><code>build.py:203-209</code></td>
+</tr>
+<tr>
+<td>sensor $n$</td>
+<td>$[Y_n(t^{\ast}),\ \mathbf{1}{\text{none yet}}]$, $t^{\ast} = $ last reading time $\le t_0^k$</td>
+<td><code>build.py:140-142, 183-184</code></td>
+</tr>
+<tr>
+<td>device $d$</td>
+<td>$[\mathrm{SP}_d(t^{\ast\ast}),\ \mathbf{1}{\mathrm{on}}]$, $t^{\ast\ast} = $ last device_state time $&lt; t_0^k$ (strict)</td>
+<td><code>build.py:143-145, 185-186</code></td>
+</tr>
+<tr>
+<td>actuator $a$</td>
+<td>one-hot of type in (remote, HA, button)</td>
+<td><code>build.py:130-131</code></td>
+</tr>
+<tr>
+<td>located_in edge</td>
+<td>$\log(1 + e_{us})$ after <code>prep</code></td>
+<td><code>train_a.py:36-41</code></td>
+</tr>
+</tbody>
+</table>
+<p>The model's user input is $[\,E_{\iota(u)} \,\Vert\, x_v\,]$, where $E \in \mathbb{R}^{(N+1)\times h}$ is the ID
+embedding and $\iota: \mathcal{U} \to {1,\dots,N}$ the global index, row 0 = unknown
+(<code>build.py:67-77</code>, <code>train_a.py:64, 76</code>; D61).</p>
+<p><strong>⚠ check (causality of user features).</strong> Setpoints are taken strictly before $t_0$, sensors at
+$\le t_0$, but the activity is taken at $t_1 - 1$ (D82/D85) and presence over the whole window.
+For learning from labels this is a deliberate, observable choice; for the <strong>proactive</strong> use
+(act at $t_0$ before anyone presses, O4) the input is not available at decision time. The
+README sentence "setpoint states are observed strictly before the window start, ensuring the
+model never leaks the target" is true of setpoints only. The thesis should define the
+information set $\mathcal{F}_k$ explicitly (see Proposition 4).</p>
+<p><strong>⚠ check (README vs code).</strong> README §2 lists outdoor temperature as a space feature and
+humidity, CO₂, PIR, lux as sensor features; the code has neither (only temperature sensors,
+no $t_{\mathrm{out}}$ feature). README also names the sensor edge <code>installed</code>; the code uses <code>in</code>.</p>
+<h3>3.4 Labels</h3>
+<p>Let $\Pi_k$ = setpoint presses ($v \neq \varnothing$) with time in $[t_0^k, t_1^k)$ (<code>build.py:97, 146-151</code>).</p>
+<ul>
+<li><strong>Head A</strong> (<code>build.py:226-232</code>): for each named press $(u, d, v) \in \Pi_k$,
+  $y^{A}_{k}(u,d) = v$ (the last one if several). Label set
+  $L^A_k = {(u,d)}$, stored as <code>prefers</code> label edges, never as input.</li>
+<li><strong>Head B</strong> (<code>build.py:234-239</code>): for each device, $y^{B}_k(d) = v$ of the last press on $d$ in
+  $\Pi_k$, named or anonymous; mask $\mathbf 1{\exists\ \text{press}}$.</li>
+</ul>
+<p>In the O2b training build, $\Pi_k$ excludes held-out presses ($h(\pi) = 1$, §6; D96).</p>
+<p>Turn-offs are not labels (D15).</p>
+<hr />
+<h2>4. Encoder and heads</h2>
+<h3>4.1 Heterogeneous GATv2 encoder</h3>
+<p><code>encode.GNN</code> (<code>encode.py:6-18</code>) is lifted to the typed graph by <code>to_hetero(..., aggr="sum")</code>
+(<code>train_a.py:65</code>): each convolution is duplicated per relation $r = (\text{src}, \text{rel}, \text{dst})$, each
+<code>Linear</code> per node type. For a node $i$ of type $\nu$, layer $\ell \in {1,2}$, hidden size $h=32$:</p>
+<p>$$
+h_i^{(\ell)} = \sum_{r:\ \mathrm{dst}(r)=\nu}\ \sum_{j \in \mathcal{N}<em>r(i)} \alpha^{r,\ell}</em>{ij}\, W^{r,\ell}<em>{s} h_j^{(\ell-1)} \;+\; \Theta^{\nu,\ell} h_i^{(\ell-1)} + b, \qquad h^{(1)} \leftarrow \mathrm{ReLU}(h^{(1)}),
+$$
+$$
+\alpha^{r,\ell}</em>{ij} = \operatorname{softmax}<em>{j \in \mathcal{N}<em>r(i)}\Big( a^{r,\ell\top}\, \mathrm{LeakyReLU}\big(W^{r,\ell}</em>{s} h_j + W^{r,\ell}</em>{t} h_i + W^{r,\ell}<em>{e} e</em>{ij}\big)\Big),
+$$</p>
+<p>one head, no self loops; $e_{ij}$ exists only on <code>located_in</code> and its reverse ($\log(1+\text{minutes})$).
+$h^{(0)}$ = raw features (user: $[E_{\iota(u)} \Vert x_v]$). (Biases inside GATv2 omitted.)</p>
+<p>The GATv2 $\alpha^{r,\ell}_{ij}$ are encoder attention, <strong>not</strong> the Head B weights $\alpha_u$ of the
+poster; the thesis should give them different symbols (e.g. $\beta$ for encoder attention).</p>
+<h3>4.2 Head A</h3>
+<p>For a label pair $(u,d)$ with $s = \mathrm{sp}(d)$ (<code>encode.py:20-37</code>):</p>
+<p>$$
+(\hat\mu', \log\hat\sigma') = \mathrm{MLP}\big([\,h_u \Vert h_d \Vert h_s\,]\big),\quad \mathrm{MLP}: \mathbb{R}^{3h} \xrightarrow{\text{lin}} \mathbb{R}^{h} \xrightarrow{\mathrm{ReLU}} \xrightarrow{\text{lin}} \mathbb{R}^2,
+$$
+$$
+\mu = \bar y + s_y\,\hat\mu',\qquad \sigma = s_y\, e^{\log\hat\sigma'}\qquad(\texttt{train_a.py:79}),
+$$</p>
+<p>with $\bar y, s_y$ the mean and standard deviation of the training Head A labels (<code>train_a.py:96-98</code>).</p>
+<p><strong>⚠ check.</strong> The spec defines candidates as $(u,d)$ with $u$ <code>located_in</code> $\mathrm{sp}(d)$ (spec §3); the
+code does not enforce it (it scores whatever pairs are labels), which is fine for training but
+must be stated for inference/proactivity, where candidate pairs have to be generated.
+<code>HeadA</code> hard-codes <code>MLP([96, 32, 2])</code> (<code>encode.py:23</code>), i.e. it silently requires $h = 32$.</p>
+<h3>4.3 Head B (specified, not implemented)</h3>
+<p>Spec §3: for device $d$ and the users $U_d$ in $\mathrm{sp}(d)$,</p>
+<p>$$
+\alpha_u = \operatorname{softmax}<em>{u \in U_d}\, g\big([h_u, h</em>{\mathrm{activity}(u)}, h_{\mathrm{sp}(d)}, 1/\sigma_u]\big),\qquad
+\widehat{\mathrm{SP}}<em>d = \sum</em>{u \in U_d} \alpha_u \mu_u .
+$$</p>
+<p><strong>⚠ check.</strong> $h_{\mathrm{activity}(u)}$ refers to an activity node that D82/D85 removed (activity is now a
+user feature); rewrite as $g([h_u, h_{\mathrm{sp}(d)}, 1/\sigma_u])$. Because of duplicate user nodes
+(§3.2), $U_d$ must be defined as users with a stay in $\mathrm{sp}(d)$, deduplicated.</p>
+<h3>4.4 Proactivity rule (specified, not implemented)</h3>
+<p>Act on $d$ at window $k$ iff $\lvert \widehat{\mathrm{SP}}_d - \mathrm{SP}<em>d(t_0^k) \rvert &gt; \theta$ (spec §3; poster $\theta$).
+Requires all inputs to be $\mathcal F</em>{t_0}$-measurable (see ⚠ in §3.3).</p>
+<hr />
+<h2>5. Learning objective</h2>
+<h3>5.1 Head A: Gaussian negative log-likelihood</h3>
+<p>With $\mathcal{L}^{\mathrm{train}}$ the set of Head A labels $i = (k, u, d)$ in training windows after O2b
+masking (§6), and $\epsilon = 10^{-6}$ (PyTorch <code>GaussianNLLLoss</code>, <code>train_a.py:99, 112</code>):</p>
+<p>$$
+\ell_i(\vartheta) = \tfrac12\Big(\log \max(\sigma_i^2, \epsilon) + \frac{(y_i - \mu_i)^2}{\max(\sigma_i^2, \epsilon)}\Big),\qquad
+\mathcal{J}(\vartheta) = \mathbb{E}<em>{\text{batch}}\Big[\frac{1}{\lvert\mathcal{L}</em>{\text{batch}}\rvert}\sum_{i \in \mathcal{L}_{\text{batch}}} \ell_i\Big],
+$$</p>
+<p>(constant $\tfrac12\log 2\pi$ dropped), batches of 64 windows, Adam with lr $10^{-3}$
+(<code>train_a.py:29-30, 104</code>). $\vartheta = (E, \text{encoder}, \text{MLP})$. Loss is in °C units
+because $\mu, \sigma$ are de-standardized before the loss.</p>
+<p><strong>ID dropout</strong> (D62, <code>train_a.py:71-74</code>): during training each user node's index is replaced by 0
+independently with probability $p_{\mathrm{id}} = 0.1$, i.e. training minimizes
+$\mathbb{E}_{M}\,\mathcal{J}(\vartheta; \iota \odot M)$, $M_v \sim \mathrm{Bern}(0.9)$.</p>
+<p><strong>Model selection</strong> (<code>train_a.py:116-125</code>): $\hat\vartheta = \arg\min_{e \le e_{\mathrm{stop}}} \overline{\ell}^{\mathrm{val}}(\vartheta_e)$, label-weighted mean NLL on validation, early stop after 5 epochs without improvement, max 30.</p>
+<p>Note the per-batch mean weights each label by $1/\lvert\mathcal{L}_{\text{batch}}\rvert$, so the training
+objective is not exactly the label-average NLL (batches are of windows, label counts vary);
+validation is label-weighted (<code>train_a.py:89-91</code>). Minor.</p>
+<h3>5.2 What the NLL minimizer estimates</h3>
+<p>For a well-specified, unrestricted Gaussian model, the population minimizer of $\mathbb{E}[\ell]$
+is $\mu(x) = \mathbb{E}[y\mid x]$, $\sigma^2(x) = \mathrm{Var}(y \mid x)$. The label $y$ is the
+<strong>recorded</strong> value (2.2), not the latent $\tau$. So Head A estimates
+$\mathbb{E}[v \mid x]$, see Proposition 3.</p>
+<p><strong>⚠ check (misspecification).</strong> $v \mid \tau$ is a mixture: mass $0.8$ on the 0.5-grid point
+$\mathrm{rnd}_{0.5}(\tau)$ and mass $0.2$ spread over $[\tau+1, \tau+3]$ or $[\tau-3, \tau-1]$. A Gaussian
+likelihood is misspecified; $\sigma$ will be inflated by the overshoot tail (ADR-0001 already flags
+asymmetry). Calibration ($\mu \pm 2\sigma$ coverage) is listed as a required metric (ADR-0001)
+but <strong>not implemented</strong> in <code>train_a.py</code>.</p>
+<h3>5.3 Joint loss (specified)</h3>
+<p>Spec §3: $\mathcal{L} = \mathrm{NLL}_A + \lambda\, \mathrm{MSE}<em>B$,
+$\mathrm{MSE}<em>B = \frac{1}{\lvert{k,d: \text{mask}}\rvert}\sum (\widehat{\mathrm{SP}}</em>{k,d} - y^B</em>{k}(d))^2$. Not implemented.</p>
+<hr />
+<h2>6. Evaluation splits</h2>
+<p>Fix seed $\varsigma = 0$. Let $\mathbf{W}_b$ = windows of house $b$ with someone present.</p>
+<p><strong>Time cut</strong> (one calendar cut for all buildings, D55; <code>splits.py:30, 36-38</code>):</p>
+<p>$$
+\mathbf{W}^{\mathrm{tr}} : \mathrm{day}(t_0) \in [0, 38),\quad \mathbf{W}^{\mathrm{va}} : [38, 45),\quad \mathbf{W}^{\mathrm{te}} : [45, 60).
+$$</p>
+<p><strong>Household holdout</strong> (O2a; D57, D63; <code>splits.py:45-56</code>): $H \subset \mathcal{B}$, $\lvert H\rvert = 10$, drawn
+by stratified sampling without replacement over the five household kinds with largest-remainder
+quotas $n_\kappa = \max(1, \lfloor 10\, B_\kappa / B\rfloor) + \text{remainder}$. Seed 0:
+$H = {2,41,44,45,51,55,62,74,75,99}$.</p>
+<p><strong>(User, context) holdout</strong> (O2b; D58, D65; <code>splits.py:69-94</code>). Context
+$\chi = (s, \beta) \in \mathcal{S}^{\mathrm{AC}}<em>b \times {0,1,2,3}$. With
+$\Pi^{\mathrm{named,tr}}</em>{b,u}$ the named setpoint presses of $u$ on training days,
+$\mathrm{Ctx}(b,u) = {(\mathrm{room}(\pi), \mathrm{band}(t_\pi)) : \pi \in \Pi^{\mathrm{named,tr}}<em>{b,u}}$,
+the eligible set is $\mathcal{E} = {(b,u) : b \notin H, \mathrm{Ctx}(b,u) \neq \varnothing}$; draw
+$\mathcal{P} \subset \mathcal{E}$ uniformly, $\lvert\mathcal{P}\rvert = \mathrm{round}(0.2\lvert\mathcal{E}\rvert)$, and one $\chi</em>{b,u} \sim \mathrm{Unif}(\mathrm{Ctx}(b,u))$ each.
+Held-out triples $\mathcal{H}_b = {(\iota(u), s, \beta)}$.</p>
+<p>A Head A label $i = (k, u, d)$ of house $b$ is <strong>masked</strong> iff
+$m(i) := \mathbf{1}{(\iota(u), \mathrm{sp}(d), \mathrm{band}(t_0^k)) \in \mathcal{H}_b}$ (<code>splits.py:112-122</code>).</p>
+<p><strong>Held-out presses and the blind set</strong> (D96). A setpoint press $\pi = (u, d, v, t_\pi)$ of house $b$ is
+<strong>held out</strong> iff $h(\pi) := \mathbf{1}{(\iota(u), \mathrm{sp}(d), \mathrm{band}(t_\pi)) \in \mathcal{H}<em>b,\ \mathrm{day}(t</em>\pi) &lt; 45}$
+(<code>splits.hider</code>, <code>splits.py:125-129</code>). With $t^{+}<em>\pi$ the time of the next interaction on $d$ with $h = 0$
+(any turn-off included; $\infty$ if none) and margin $M = 60$ min (3 $\tau</em>{\mathrm{hvac}}$), the blind set is</p>
+<p>$$
+\mathcal{B}<em>b = \bigcup</em>{\pi : h(\pi) = 1} \big(t_\pi,\ t^{+}_\pi + M\big]\quad(\texttt{build.blind}, \texttt{build.py:83-95}).
+$$</p>
+<p>For $t_0^k \in (t_\pi, t^{+}<em>\pi]$ the input $\mathrm{SP}<em>d(t^{\ast\ast}) = v</em>\pi$; for $M$ more minutes the room
+temperature still tracks $v</em>\pi$. The train/val windows of a house with a pair are rebuilt with
+$\Pi_k \leftarrow {\pi \in \Pi_k : h(\pi) = 0}$ (no Head A <strong>or</strong> Head B label from a held-out press) and
+windows with $t_0^k \in \mathcal{B}_b$ dropped (<code>splits.py:146-151</code>); test windows are unchanged.</p>
+<p><strong>Parts</strong> (<code>splits.py:132-157</code>):</p>
+<p>$$
+\begin{aligned}
+\mathrm{train} &amp;= {(k, L^A_k \setminus m, L^B_k \setminus h) : b \notin H,\ k \in \mathbf{W}^{\mathrm{tr}}_b \setminus \mathcal{B}_b}, &amp;
+\mathrm{val} &amp;= {(k, L^A_k \setminus m, L^B_k \setminus h) : b \notin H,\ k \in \mathbf{W}^{\mathrm{va}}_b \setminus \mathcal{B}_b},\
+\mathrm{test} &amp;= {(k, L^A_k) : b \notin H,\ k \in \mathbf{W}^{\mathrm{te}}_b}, &amp;
+\mathrm{cold} &amp;= {(k, L^A_k) : b \in H,\ k \in \mathbf{W}^{\mathrm{te}}_b},
+\end{aligned}
+$$</p>
+<p>and O2b is evaluated on ${i \in \mathrm{test} : m(i) = 1}$. Held-out houses' training and
+validation windows are discarded. In cold, all user indices are replaced by 0 at evaluation
+(<code>train_a.py:71-72</code>).</p>
+<p><strong>No-leakage condition as checked</strong> (<code>splits.py:160-215</code>, D59, D96):</p>
+<p>$$
+\text{(T)}\ \forall (\mathrm{part}, k):\ t_0^k \in [\mathrm{lo}<em>{\mathrm{part}} D, \mathrm{hi}</em>{\mathrm{part}} D);\quad
+\text{(H)}\ b \in H \iff \mathrm{part} = \mathrm{cold};\quad
+\text{(C)}\ \forall i \in \mathrm{train} \cup \mathrm{val}:\ m(i) = 0;\quad
+\text{(I)}\ \text{no interaction relation among input edges.}
+$$</p>
+<p>and, per train/val window of a house with a pair (<code>splits.check_heldout</code>, D96):
+(B) every Head B label $y^B_k(d)$ is the value of a press on $d$ in $[t_0^k, t_1^k)$ with $h = 0$;
+(S) $t_0^k \notin \mathcal{B}_b$; (C) is also re-checked against the raw presses.</p>
+<p><strong>Resolved (D96): O2b leaked through inputs and Head B labels.</strong> Until D96 condition (C) covered
+Head A labels only: a masked press still set the device setpoint input of the following training
+windows and stayed the Head B label of its window. Now both are removed (blind set and
+$L^B_k \setminus h$ above) and checked by (B) and (S), which fail on the old snapshots
+(<code>test_leaks.py::test_heldout_press_unseen</code>). <strong>Residual:</strong> after a turn-off the room cools with
+$\tau_{\mathrm{loss}} = 120$ min, so the temperature keeps a fading trace of $v_\pi$ beyond $M$;
+anonymous presses of the held-out user still reach Head B (D64).</p>
+<p><strong>⚠ check (context definition after S2).</strong> ADR-0003 says the context (room + band) "is revisited
+when S2 adds activities". In S2 all awake presses happen in the hub (<code>sim.py:69-72</code>), so
+"room" is constant for awake presses and context = time band in practice. Activity is the
+natural context now (the recovery metric already groups by it).</p>
+<hr />
+<h2>7. Metrics</h2>
+<p>All on Head A predictions rows $(b, u, \text{alone}, \mu_i, \sigma_i, y_i, t_0)$ (<code>train_a.py:130-145</code>).
+"Alone" $= $ no other user name with a stay in $\mathrm{sp}(d)$ during the window (<code>train_a.py:142</code>).</p>
+<p><strong>NLL</strong> (validation): $\overline{\ell} = \frac{1}{n}\sum_i \ell_i$ (<code>train_a.py:82-91</code>).</p>
+<p><strong>MAE vs label</strong>: $\frac1n \sum_i \lvert \mu_i - y_i\rvert$ (<code>train_a.py:252-253</code>).</p>
+<p><strong>Recovery error</strong> (D82, D84, D85; <code>train_a.py:148-172</code>). Groups
+$g = (u, a)$ with $a = $ <code>truth_press.activity</code> of the press behind the label; $I_g$ = alone labels of the group in the part:</p>
+<p>$$
+R = \frac{1}{\lvert \mathcal{G}\rvert} \sum_{g=(u,a) \in \mathcal{G}} \Big\lvert \operatorname{median}<em>{i \in I_g} \mu_i - \big(\mu^{\ast}<em>u + \mathrm{shift}</em>{u,a}\big) \Big\rvert,
+\qquad R</em>{0.5} = \frac{1}{\lvert \mathcal{G}\rvert}\sum_g \mathbf{1}{\cdot \le 0.5}.
+$$</p>
+<p>Pass criterion $R \le 0.5$ on validation (D69). Current: $R^{\mathrm{val}} = 0.46$, $R^{\mathrm{cold}} = 0.89$ (<code>runs/20261218-152112</code>, D85).
+Groups are equally weighted whatever $\lvert I_g\rvert$, and groups of one user are dependent (shared $\mu^{\ast}_u$): standard errors must be clustered by user.</p>
+<p><strong>Sigma check</strong> (D69): $\bar\sigma^{\mathrm{cold,unknown}} &gt; \bar\sigma^{\mathrm{val,known}}$, $\bar\sigma = \frac1n\sum_i \sigma_i$ (<code>train_a.py:248-249, 283-284</code>).</p>
+<p><strong>No-learning baselines</strong> (D89; <code>train_a.py:181-208</code>): $\hat\mu^{\mathrm{pop}} = \bar y^{\mathrm{tr}}$;
+$\hat\mu^{\mathrm{user}}(u) = \overline{y}^{\mathrm{tr}}<em>{u}$; $\hat\mu^{\mathrm{act}}(u, \tilde a) = \overline{y}^{\mathrm{tr}}</em>{u,\tilde a}$ with
+$\tilde a$ the <strong>observable</strong> activity feature, back-off act → user → pop.</p>
+<p><strong>Structure signal</strong> (I10, D78; <code>sim.py:317-351</code>): for a grouping ${G_j}$ of values,
+$\eta^2 = \frac{\sum_j \lvert G_j\rvert (\bar x_j - \bar x)^2}{\sum_i (x_i - \bar x)^2}$.</p>
+<p><strong>Specified, not implemented</strong> (spec §6): calibration coverage
+$\frac1n\sum_i \mathbf 1{\lvert y_i - \mu_i\rvert \le 2\sigma_i} \approx 0.95$; k-shot curve
+$R(n)$ for $n \in {0,1,5,10,20}$ revealed presses; Head B $\mathrm{MAE}<em>B$; conflict fairness
+$\max</em>{u \in U_d} \lvert \widehat{\mathrm{SP}}_d - \mu^{\ast}<em>u\rvert$; cumulative discomfort
+$\sum_t \mathbf 1{u\ \text{present}}\,\lvert T</em>{\mathrm{sp}}(t) - \tau_u(t)\rvert$; energy proxy
+$\sum_t \lvert k(\mathrm{SP} - T)\rvert$; overrides/day in closed loop.</p>
+<p><strong>⚠ check (fairness target).</strong> Spec §6 writes conflict fairness against $\mu^{\ast}_u$; since S2 the
+person's target is $\tau_u(t) = \mu^{\ast}<em>u + \mathrm{shift}</em>{u,a_u(t)}$. Same for the spec's "MAE($\mu$, $\mu^{\ast}$)".</p>
+<p><strong>⚠ check (energy proxy).</strong> The spec's proxy uses $k$ from the spec's thermal law; with the code's
+model the natural proxy is $\sum_t \mathbf 1{\mathrm{SP}\ne\varnothing}\lvert \mathrm{SP} - T\rvert/\tau_{\mathrm{hvac}}$ (heat delivered per minute, up to a constant).</p>
+<hr />
+<h2>8. Propositions for the thesis</h2>
+<p>Assumptions used below: (A1) houses are independent (separate seeded streams, <code>population.py:52</code>,
+<code>sim.py:117-118</code>; treat pseudo-random streams as independent); (A2) $W \mid 360 \mid D$;
+(A3) cooldown $\ge W$.</p>
+<p><strong>Proposition 1 (cold-start recovery floor).</strong> Let $f$ be any predictor that sees only
+$(\kappa_u, a)$ and not the person's own presses. Ignoring the 0.1 °C roundings, under (2.1),</p>
+<p>$$
+\inf_f\ \mathbb{E}\,\big\lvert f(\kappa_u, a) - (\mu^{\ast}<em>u + \mathrm{shift}</em>{u,a})\big\rvert = \sigma_c\sqrt{2/\pi} = \sqrt{1.25}\cdot 0.7979 \approx 0.892\ ^{\circ}\mathrm{C},
+$$</p>
+<p>attained by $f^{\ast}(k, a) = \mathrm{pref_mean} + w_{\mathrm{profile}}P(k) - w_{\mathrm{shared}}\mathrm{met_slope}(m_a - 1)$.</p>
+<p><em>Sketch.</em> Given $(k,a)$ the target is $f^{\ast}(k,a) + \varepsilon_u + \delta_{u,a}$ with $\varepsilon_u + \delta_{u,a} \sim \mathcal N(0, \sigma_c^2)$ independent of $(k, a)$. The absolute loss is minimized by the conditional median, which for a Gaussian equals the mean; $\mathbb E\lvert Z\rvert = \sigma\sqrt{2/\pi}$. The recovery metric applies a median over windows before the absolute value, which cannot help $f$ because $f$ is constant within a group. ∎
+The run's $R^{\mathrm{cold}} = 0.89$ (D85) is at this floor: the cold-start problem is solved up to the irreducible person-specific part. (The model also sees context features beyond $(\kappa, a)$; under the simulator they carry no information about $\varepsilon_u, \delta_{u,a}$ for an unseen person except through the presses of the window, which are labels, not inputs.)</p>
+<p><strong>Proposition 2 (explained variance of the profile and of activity).</strong> With $\pi_k$ the population
+share of type $k$, $\mathrm{Var}(\mu^{\ast}) = w_{\mathrm{profile}}^2 V_P + \mathrm{pref_sd}^2$,
+$V_P = \pi_{\mathrm{ret}} + \pi_{\mathrm{child}} - (\pi_{\mathrm{ret}} - \pi_{\mathrm{child}})^2$, so</p>
+<p>$$
+\eta^2_{\kappa \to \mu^{\ast}} \to \frac{w_{\mathrm{profile}}^2 V_P}{w_{\mathrm{profile}}^2 V_P + \mathrm{pref_sd}^2},\qquad
+\eta^2_{a \to \mathrm{shift}} \to \frac{w_{\mathrm{shared}}^2\,\mathrm{met_slope}^2\, V_m}{w_{\mathrm{shared}}^2\,\mathrm{met_slope}^2\, V_m + \mathrm{activity_dev_sd}^2},
+$$</p>
+<p>as the population grows, where $V_m$ is the variance of $m_a$ over the activity grouping used.
+With 2000 houses ($\pi_{\mathrm{ret}} = 0.080$, $\pi_{\mathrm{child}} = 0.182$): $V_P = 0.252$, $\eta^2 \approx 0.201$ (measured 0.198).
+<code>structure_signal</code> pools all 7 activities <strong>equally</strong> (<code>sim.py:332-333</code>), so $V_m = \mathrm{Var}_{\mathrm{unif}}(1,1,1.8,1.1,2,3,0.7) = 0.556$ and $\eta^2 = 2.22/2.47 = 0.899$ (measured 0.898).
+<em>Sketch.</em> Between-group sum of squares / total sum of squares converges to between-group variance / total variance (law of total variance, LLN). ∎
+<strong>⚠ check:</strong> the $\eta^2$ of activity in I10 weights activities uniformly and includes sleep (never pressed in); the frequency-weighted value over awake activities ($w = 0.40,\dots,0.05$) is the one relevant to what the model sees. Gives O2a/O2b their <strong>ceilings</strong> as closed forms of the knobs.</p>
+<p><strong>Proposition 3 (overshoot bias of the label).</strong> Under (2.2) with $\tau$ fixed and $\zeta$ the needed direction,</p>
+<p>$$
+\mathbb{E}[v - \tau \mid \tau, \zeta] = 2\,p_{\mathrm{overshoot}}\,\zeta + \rho,\qquad \lvert\rho\rvert \le 0.25,
+$$</p>
+<p>so for the NLL minimizer $\mu(x) = \mathbb{E}[v\mid x] = \mathbb E[\tau \mid x] + 0.4\,(2\pi_+(x) - 1) + \bar\rho(x)$, with
+$\pi_+(x) = P(\zeta = +1 \mid x)$. Recovery $R \to 0$ is therefore not attainable unless $\pi_+ \equiv \tfrac12$
+or the overshoot is modelled: the bias is up to $0.4$ °C plus the rounding term.
+<em>Sketch.</em> $\mathbb E[OU\zeta] = p\cdot 2\cdot\zeta$; rounding to a 0.5 grid moves a value by at most 0.25. ∎
+Remarks: (i) the mode of $v\mid\tau$ is $\mathrm{rnd}<em>{0.5}(\tau)$ (probability $\ge 0.8$), which identifies $\tau$ only to $\pm 0.25$; the overshoot component, being continuous before rounding, makes $\tau$ identifiable at finer resolution in principle. (ii) Since $t</em>{\mathrm{out}} &lt; \tau$ always, first presses after arrival have $\zeta = +1$ and set-back presses $\zeta = -1$; $\pi_+$ depends on context (e.g. <code>min_since_arrival</code>), so the bias is not constant and cannot be removed by a global offset. A median-based or mixture likelihood for Head A is the principled fix.</p>
+<p><strong>Proposition 4 (temporal leakage-freeness).</strong> Define the information set of window $k$ as the
+events used to build it: $\mathcal{F}_k = {\text{sensor}\le t_0} \cup {\text{device_state} &lt; t_0} \cup {\text{activity} \le t_1 - 1} \cup {\text{arrive/leave} &lt; t_1} \cup$ static tables, and labels from $[t_0, t_1)$. Under (A2), every input and label of a training window is an event with timestamp $&lt; 38D$; of a validation window, $&lt; 45D$.
+<em>Sketch.</em> Every element of $\mathcal F_k$ and every label has time $&lt; t_1^k$. Windows are aligned, $t_0^k = kW$, and $W \mid D$, so $t_0^k &lt; 38D \Rightarrow t_1^k \le 38D$. The only cross-window state (pointers, <code>stays</code>) carries past events. The normalization $(\bar y, s_y)$ uses training labels only (<code>train_a.py:96</code>). ∎
+This is the formal content of check (T); note it is a statement about $\mathcal F_k$, which includes within-window activity and presence (⚠ §3.3).</p>
+<p><strong>Proposition 5 (household holdout is leakage-free and unbiased for a new house).</strong> Under (A1),
+the cold-part data are independent of the training and validation data given the knobs, and the
+fitted $\hat\vartheta$ is a function of train+val only. Hence the cold risk
+$\hat R^{\mathrm{cold}}$ is an unbiased estimate of the risk on a fresh house drawn from the same
+generator (stratified by kind) in days 45–59, conditional on $\hat\vartheta$.
+<em>Sketch.</em> Snapshots are built per building from that building's events only (<code>build.py:40-64, 234-236</code>); <code>iter_parts</code> yields held houses only as cold (<code>splits.py:130-137</code>). Cross-building quantities are $\iota$ (<code>user_index</code>, uses arrive events of all houses but only as an index; held-out rows are never trained and are replaced by row 0 anyway) and $(\bar y, s_y)$ (train only). Independence of streams gives exchangeability of held and kept houses; stratified sampling makes the estimate unbiased for the kind-weighted population. ∎ Variance: 10 houses ≈ 18 people, so report CIs clustered by house.</p>
+<p><strong>Proposition 6 (band consistency of the O2b mask; Head A part).</strong> Under (A2), for every named
+setpoint press $\pi$ in window $k$: $\mathrm{band}(t_\pi) = \mathrm{band}(t_0^k)$ and $\mathrm{room}(\pi) = \mathrm{sp}(d_\pi)$.
+Hence the context used to choose $\mathcal H$ (<code>splits.py:72-80</code>, press time and room) and the
+context used to mask (<code>splits.py:111-120</code>, window start and device room) coincide, and (C) holds
+exactly for Head A labels: no held-out (user, context) Head A label lies in train or val.
+<em>Sketch.</em> $t_\pi \in [t_0^k, t_0^k + W)$ and $W \mid 360$ with $360 \mid t_0$ boundaries, so the two times are in the same 6-hour band. Room equality is invariant I5 (<code>sim.py:265-270</code>). ∎
+It does <strong>not</strong> extend to inputs or Head B labels (⚠ §6).</p>
+<p><strong>Proposition 7 (labels biject with named setpoint presses).</strong> Under (A3), each $(k, u, d)$ contains at
+most one setpoint press, so $\lvert \bigcup_k L^A_k \rvert = \lvert{\text{named setpoint presses}}\rvert$ and the
+"last one wins" rule of <code>build.py:199-202</code> discards nothing.
+<em>Sketch.</em> Two setpoint presses of $u$ are $\ge 30$ min apart (<code>sim.py:202, 211</code>; invariant I7), longer than $W = 15$. Turn-offs bypass the cooldown but are not labels. <code>build.check</code> asserts the equality (<code>build.py:280-283</code>). ∎
+(With cooldown $&lt; W$ the label would be a censored "last value" and Head A would see fewer labels than presses.)</p>
+<p><strong>Proposition 8 (unknown users get larger $\sigma$, in expectation).</strong> Suppose the NLL minimizer is
+attained in an unrestricted model class, so $\sigma^2_{\mathrm{known}}(x, u) = \mathrm{Var}(v \mid x, u)$ and
+$\sigma^2_{\mathrm{unk}}(x) = \mathrm{Var}(v \mid x)$ (row 0 is trained on the same distribution with identity removed, by ID dropout). Then</p>
+<p>$$
+\mathbb{E}\big[\sigma^2_{\mathrm{unk}}(x)\big] - \mathbb E\big[\sigma^2_{\mathrm{known}}(x,u)\big] = \mathbb{E}\big[\mathrm{Var}(\mathbb{E}[v\mid x, u] \mid x)\big] \ge 0,
+$$</p>
+<p>with equality iff identity carries no information beyond $x$. Under the simulator,
+$\mathrm{Var}(\mathbb E[v\mid x,u]\mid x) \approx \sigma_c^2 = 1.25$ for a person whose $\varepsilon_u, \delta_{u,\cdot}$ are learnt.
+<em>Sketch.</em> Law of total variance. ∎ This justifies the D69 sigma check as a test of the estimator, and quantifies the gap expected at convergence: $\sigma_{\mathrm{unk}}^2 - \sigma_{\mathrm{known}}^2 \approx 1.25$ (observed $1.48^2 - 1.18^2 \approx 0.79$).
+<strong>⚠ check:</strong> the check compares means of $\sigma$ on different windows (cold houses, test days vs known, val days); the paired version on the same windows (<code>val_same_windows_as_unknown</code>, <code>train_a.py:278</code>) is the cleaner statement of Proposition 8 and is already logged.</p>
+<p><strong>Proposition 9 (Head B is a convex combination; specified model).</strong> For the spec's Head B,
+$\min_{u} \mu_u \le \widehat{\mathrm{SP}}_d \le \max_u \mu_u$, $\widehat{\mathrm{SP}}<em>d = \mu_u$ when $\lvert U_d\rvert = 1$, and the conflict
+fairness satisfies $\max_u \lvert\widehat{\mathrm{SP}}<em>d - \mu_u\rvert \le \max</em>{u,u'} \lvert\mu_u - \mu</em>{u'}\rvert$.
+<em>Sketch.</em> Softmax weights are nonnegative and sum to 1. ∎ Note the minimax-discomfort
+setpoint $\frac12(\min_u \tau_u + \max_u \tau_u)$ is a convex combination too, so it lies in Head B's
+hypothesis class: the "min-max discomfort" baseline of the spec is reachable by the learnt $\alpha$.</p>
+<p><strong>Proposition 10 (time to comfort; justifies the "heading" rule).</strong> With a constant setpoint
+$\mathrm{SP}$, the time for $\lvert T - \mathrm{SP}\rvert$ to fall below $\mathrm{tol}$ from $\Delta_0 = \lvert T(0) - \mathrm{SP}\rvert$ is
+$\lceil \log(\mathrm{tol}/\Delta_0) / \log(1 - 1/\tau_{\mathrm{hvac}}) \rceil \approx \tau_{\mathrm{hvac}} \log(\Delta_0/\mathrm{tol})$; e.g. $\Delta_0 = 7$, tol $= 1$: ≈ 39 min.
+Without the heading rule a person with hazard $q_u$ would re-press about $q_u \cdot 39$ times (minus cooldown) during the transient; with it, a correct press is never repeated while $T$ approaches $\tau$ from the right side.
+<em>Sketch.</em> Geometric convergence of the linear recursion (§2.4). ∎</p>
+<p><strong>Worth stating but open.</strong>
+(a) <em>Identifiability of individual shifts from named presses alone:</em> $\mu^{\ast}<em>u$ and $\delta</em>{u,a}$ are only
+identifiable through $\mu^{\ast}<em>u + \mathrm{shift}</em>{u,a}$ (one equation per observed activity); $\mu^{\ast}<em>u$ alone is
+identified only up to the mean of $\delta</em>{u,\cdot}$ over the activities observed for $u$. The recovery metric correctly targets the sum.
+(b) <em>Selection bias:</em> labels exist only when $\lvert T - \tau\rvert &gt; \mathrm{tol}<em>u$ and not heading; since
+$v$'s distribution given $\tau$ does not depend on $T$ except via $\zeta$, the selection acts on the
+label only through $\pi</em>+$ (Proposition 3). A formal statement would make Head A's target well defined
+under this missing-not-at-random mechanism.
+(c) <em>Anonymous presses as a mixture:</em> a Head B label is $v$ of the last presser in the room; with
+$\lvert U_d\rvert$ co-present people its distribution is a mixture over pressers, weights proportional to
+$q_u \cdot$ (time uncomfortable). This is what Head B's $\alpha$ will actually fit; it is a
+"who presses" model, not a "who should win" model. Worth a proposition before Head B is trained.</p>
+<hr />
+<h2>9. Mapping to existing names</h2>
+<table>
+<thead>
+<tr>
+<th>Here</th>
+<th>Code</th>
+<th>Poster / docs</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>$\mu^{\ast}_u$</td>
+<td><code>truth.mu</code>, <code>p["mu"]</code></td>
+<td>μ*</td>
+</tr>
+<tr>
+<td>$\mathrm{shift}_{u,a}$</td>
+<td><code>shift()</code>, <code>truth_activity.shift</code></td>
+<td>activity shift (B6)</td>
+</tr>
+<tr>
+<td>$\tau_u(t)$</td>
+<td><code>target(pid)</code>, <code>truth_press.latent</code></td>
+<td>latent target</td>
+</tr>
+<tr>
+<td>$v$</td>
+<td><code>events.value</code> (interaction)</td>
+<td>recorded setpoint, press</td>
+</tr>
+<tr>
+<td>$\mu, \sigma$</td>
+<td><code>HeadAModel.forward</code></td>
+<td>μ, σ</td>
+</tr>
+<tr>
+<td>$\alpha_u$</td>
+<td>— (Head B not built)</td>
+<td>α</td>
+</tr>
+<tr>
+<td>$\theta$</td>
+<td>—</td>
+<td>θ</td>
+</tr>
+<tr>
+<td>$q_u$</td>
+<td><code>p_override</code></td>
+<td>attention / override probability</td>
+</tr>
+<tr>
+<td>$\mathrm{tol}_u$</td>
+<td><code>tol</code></td>
+<td>tolerance</td>
+</tr>
+<tr>
+<td>$E_0$</td>
+<td><code>build.UNKNOWN = 0</code></td>
+<td>unknown row</td>
+</tr>
+<tr>
+<td>$R$</td>
+<td><code>recovery()</code></td>
+<td>recovery error</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2>10. List of ⚠ check items</h2>
+<ol>
+<li><strong>Clock origin</strong> (§1): hour and band features assume the first db event is local midnight (<code>build.py:61-63, 175</code>; <code>splits.py:41-42</code>).</li>
+<li><strong>Double rounding of the target</strong> (§2.2): recovery target omits the 0.1 °C rounding the simulator applies (<code>sim.py:133</code> vs <code>train_a.py:167</code>); ≤ 0.05 °C.</li>
+<li><strong>Spec formula for $\mu^{\ast}$</strong> omits the rounding in code (<code>population.py:202</code>).</li>
+<li><strong>Thermal model</strong> in spec §4 (sum of loss and HVAC terms, adjacent leak) ≠ code (switching ideal thermostat, no leak) (<code>sim.py:185-190</code>). HVAC is always heating ($t_{\mathrm{out}}=10$).</li>
+<li><strong>Overshoot direction at $\tau = T$</strong> goes down (<code>sim.py:150</code>).</li>
+<li><strong>Press rule</strong> in spec §4 ≠ code (heading rule, D76); $p_{\mathrm{override}}$ is a per-minute hazard, not a per-episode probability (<code>sim.py:202</code>).</li>
+<li><strong>Common random numbers</strong> hold for population draws only, not for event streams (ADR-0004 wording; <code>sim.py:146-150</code>).</li>
+<li><strong>Resolved (D95).</strong> <strong>Duplicate user nodes</strong>: one node per stay, so a room change inside a window gives two nodes with the same ID, double occupancy, and the label attaches to the alphabetically last room (<code>build.py:155-159, 202</code>); confirmed in <code>ui/data/graph_b*_day*.json</code>.</li>
+<li><strong>Causality of user features</strong>: activity at $t_1-1$ and within-window presence are not available at $t_0$; README's "observed strictly before the window start" holds for setpoints only. Blocks a correct proactivity (O4) formulation.</li>
+<li><strong>README vs code features</strong>: outdoor temperature, humidity/CO₂/PIR/lux, sensor edge name <code>installed</code> vs <code>in</code>.</li>
+<li><strong>Head A candidates</strong> not restricted to co-located (user, device) in code; <code>MLP([96, 32, 2])</code> hard-codes $h=32$ (<code>encode.py:23</code>).</li>
+<li><strong>Head B spec</strong> still uses $h_{\mathrm{activity}(u)}$ (activity node removed, D82/D85); needs deduplicated $U_d$.</li>
+<li><strong>Gaussian likelihood misspecified</strong> for overshoot-plus-rounding labels; calibration metric required by ADR-0001 is not implemented.</li>
+<li><strong>Batch-mean loss</strong> weights labels by $1/\lvert$labels in batch$\rvert$, not uniformly (<code>train_a.py:112</code>); validation is label-weighted. Minor.</li>
+<li><strong>Resolved (D96; residual sensor trace after turn-offs and anonymous presses, D64).</strong> <strong>O2b leaks through inputs and Head B labels</strong>: masked presses still set the device setpoint input of later training windows and remain Head B labels (<code>build.py:143-145, 207-209</code>); leakage check (C) covers Head A labels only.</li>
+<li><strong>O2b context</strong> = room + band is effectively band only in S2 (all awake presses in the hub); ADR-0003 asked to revisit at S2; activity is the natural context.</li>
+<li><strong>Fairness and MAE targets</strong> in spec §6 use $\mu^{\ast}_u$; since S2 the target is $\mu^{\ast}<em>u + \mathrm{shift}</em>{u,a}$.</li>
+<li><strong>Energy proxy</strong> in spec uses the spec's $k$; restate for the code's thermal model.</li>
+<li><strong>I10 $\eta^2$ of activity</strong> pools 7 activities uniformly including sleep; the frequency-weighted awake value is the relevant ceiling (<code>sim.py:332-333</code>).</li>
+<li><strong>Sigma check</strong> compares different windows; the paired same-window comparison is logged and is the cleaner test (<code>train_a.py:278, 283-284</code>).</li>
+<li><strong>Recovery metric statistics</strong>: equal weight per (user, activity) group and within-user dependence: CIs must be clustered by user (and by house for cold).</li>
+<li><strong>Overshoot bias</strong> (Proposition 3): Head A trained on recorded values estimates $\mathbb E[v\mid x]$, biased from the latent by up to 0.4 °C depending on context; the recovery floor on seen people is not zero for this reason.</li>
+</ol></body></html>
